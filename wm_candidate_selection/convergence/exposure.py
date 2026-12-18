@@ -72,6 +72,9 @@ def plan_exposure(
     split_scope: str = "egodex_parts_1_2_3_stratified",
 ) -> ExposurePlan:
     cfg = get_model_config(model_type)
+    overrides = _study_config()["models"][model_type].get("world_size_by_size", {})
+    cfg.world_size = int(overrides.get(sample_size, cfg.world_size))
+    cfg.global_batch_size = cfg.batch_size * cfg.world_size * cfg.grad_accumulation
     try:
         raw_budget = get_num_samples(sample_size)
     except ValueError:
