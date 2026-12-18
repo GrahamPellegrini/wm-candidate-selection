@@ -20,9 +20,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--repo-dir", type=Path, required=True)
     parser.add_argument("--egodex-train-dir", type=Path, default=None)
     parser.add_argument("--egodex-val-dir", type=Path, default=None)
-    parser.add_argument(
-        "--dataset-mode", type=str, default="egodex", choices=["egodex"]
-    )
+    parser.add_argument("--dataset-mode", type=str, default="egodex", choices=["egodex"])
     parser.add_argument("--devices", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=4)
