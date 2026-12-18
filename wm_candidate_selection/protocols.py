@@ -64,3 +64,11 @@ class WorldModelScorer(Protocol):
     def wm_family(self) -> str:
         """Return a short string identifier, e.g. 'vjepa2_ac', 'lewm', 'dexwm'."""
         ...
+
+    def information_access(self) -> Any:
+        """Return the scorer's ``InformationAccess`` declaration.
+
+        Required: the fair-evaluation contract records whether selection saw the
+        prediction horizon, and it cannot infer that from the runner alone.
+        """
+        ...
