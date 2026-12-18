@@ -21,7 +21,7 @@ Examples:
     python3 -m cli.dexwm_extract_training phase3 \\
         --frames-dir runs/extractions/dexwm/frames/train_part1 \\
         --output-dir runs/extractions/dexwm/features/train_part1 \\
-        --dexwm-repo-dir /cache/dexwm/dexwm \\
+        --dexwm-repo-dir upstream/dexwm \\
         --device cuda --batch-size 32
 """
 
@@ -58,7 +58,7 @@ def parse_args() -> argparse.Namespace:
     _add_shared_args(p2)
     p3 = sub.add_parser("phase3", help="Extract DINOv2 patch tokens from Phase 2 frames")
     p3.add_argument("--frames-dir", type=Path, required=True, help="Phase 2 output directory")
-    p3.add_argument("--dexwm-repo-dir", type=Path, default=Path("/cache/dexwm/dexwm"))
+    p3.add_argument("--dexwm-repo-dir", type=Path, required=True)
     p3.add_argument("--device", type=str, default="cuda")
     p3.add_argument(
         "--feature-augmentation",
