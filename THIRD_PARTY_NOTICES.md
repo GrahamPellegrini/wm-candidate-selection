@@ -81,3 +81,16 @@ helpers and the prior evaluator use approved runner revision
 `evaluate_lewm_action_prior` to `evaluate_training_action_prior`, and its builder
 from `build_lewm_action_stats` to `build_training_action_stats`. This fixed prior
 has no learned weights and uses no LeWM rollout or upstream model code.
+
+## Remaining world-model port provenance
+
+The extraction loaders, output provenance, validation and curriculum helpers,
+action-degradation and no-AC diagnostic runners, artifact guards, sweeps and
+DexWM native evaluation originate in the author's revision `8496263`. The
+historical DexWM wrapper and pooled-latent diagnostic remain separate from the
+native runtime. The pooled diagnostic retains its candidate-blind source
+calculation; it is not evidence of native prediction. Existing scorer and
+support helpers are reused. Package names, display names, manifest namespaces
+and configured roots follow this repository. Historical pickle identifiers are
+retained only for reading old inputs. No upstream source or model assets are
+included in this port.

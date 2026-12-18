@@ -223,7 +223,7 @@ def run_policy_guard_lewm(config: LewmGuardConfig) -> Path:
         output_dir = (
             output_root
             / str(config.split)
-            / "wact_lewm_lookahead"
+            / "lewm_lookahead"
             / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         )
     output_dir.mkdir(parents=True, exist_ok=True)

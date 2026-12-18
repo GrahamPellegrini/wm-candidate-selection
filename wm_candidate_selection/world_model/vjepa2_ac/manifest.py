@@ -11,7 +11,7 @@ from wm_candidate_selection.world_model.vjepa2_ac.registry import ModelRegistryE
 
 
 @dataclass(frozen=True)
-class Vjepa2AcManifest:
+class Vjepa2Manifest:
     schema_version: str
     timestamp_utc: str
     git_commit: str | None
@@ -89,7 +89,7 @@ def write_manifest(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    manifest = Vjepa2AcManifest(
+    manifest = Vjepa2Manifest(
         schema_version="wm_candidate_selection.vjepa2_ac_manifest.v1",
         timestamp_utc=datetime.now(timezone.utc).isoformat(),
         git_commit=_git_commit(repo_root),
