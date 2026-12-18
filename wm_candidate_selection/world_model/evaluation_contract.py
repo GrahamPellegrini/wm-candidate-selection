@@ -51,8 +51,8 @@ def resolve_branch_eligibility(
     """Canonical eligible candidate indices for a branch at pool size K.
 
     Single source of truth so analysis, diagnostic and validation tools cannot drift from
-    the runners. B3 defaults to argmax over all K; ``exclude_policy_baseline`` is the legacy old-runner
-    convention that drops candidate index 0.
+    the runners. B3 defaults to argmax over all K. ``exclude_policy_baseline``
+    is the legacy convention that drops candidate index 0.
     """
     branch_name = str(branch).lower()
     if branch_name not in {"b1", "b2", "b3"}:
