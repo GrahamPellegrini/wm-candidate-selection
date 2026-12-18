@@ -1,1 +1,1 @@
-"""Reserved policy shared package for the staged code port."""
+"""EgoDex shared policy components. Import runtimes and trainers from their modules."""

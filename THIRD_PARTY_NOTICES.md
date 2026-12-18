@@ -24,3 +24,23 @@ These interfaces must remain compatible with the separately acquired DexWM
 implementation, which retains its CC-BY-NC-4.0 terms. This port does not relabel
 upstream code or assets as MIT. External model execution and immutable upstream
 revision validation belong to the subsequent model port.
+
+## Policy port provenance
+
+Policy wrappers, trainers, shared transforms, candidate planning and guard metrics
+originate in the author's source revision `8496263`. The deterministic diffusion
+noise and metric-unit fixes are selected from revision
+`1b0cb7a298b0dade08e6b3dfcfcaec64edfef0ae`. The plotting-free run-loading and
+episode-splitting helpers come from the same original implementation.
+
+ACT delegates to the separately installed Hugging Face LeRobot package
+(`lerobot==0.4.4`, Apache-2.0). The diffusion Transformer and DDIM scheduler are
+original implementations of published methods, rather than vendored upstream
+sources. PyTorch and torchvision remain separately installed dependencies under
+their respective BSD-style licenses. No upstream implementation, pretrained
+weights or dataset is included in this port.
+
+Zero-motion and constant-velocity reference functions, pooled-seed summaries and
+their regression tests are selected from the author's original revision
+`7b819be608d237630adfb0ab841489563a51338b`. Historical result text and the
+one-off report generator are excluded.
