@@ -72,3 +72,20 @@ The CPU contract test checks the complete argument list and saved provenance.
 It does not train a LeWM network. Actual execution records upstream revisions
 and dirty state, accelerator and device count. Planned exposure and actual
 consumed examples must be reported separately.
+## Ranking audit
+
+Install `pip install -e '.[evaluation]'` for the CPU ranking audit.
+`wm_candidate_selection.evaluation.ranking.load_rows(run_dir, {}, {})` reads
+saved manifests, decisions and complete candidate pools, recomputes translation
+errors, and checks them against the saved selected action. Pass the returned
+rows as `summarize({"42": rows})` for the mean and episode-clustered 95% interval.
+Physical episodes stay together across fixed seeds in each bootstrap draw.
+
+`window_correlations(scores, errors)` accepts aligned arrays of shape
+`(windows, K)` with any fixed `K >= 2`. The default treats scores as costs;
+pass `score_direction="higher"` to either ranking loader or correlation function
+for higher-is-better scores. Positive correlation always means better ranking.
+Ties use average ranks; constant or nonfinite rows are counted as undefined.
+The saved-pool audit uses historical `translation_l2`, the translation error
+divided by square root of three, in metres per axis. This positive constant
+does not change ranks. The command runner will be connected in a later split.
