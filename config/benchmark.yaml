@@ -7,7 +7,10 @@ paths:
 experiment:
   seed: 42
   split: train_part1
-  training_splits: [train_part1, train_part1_2, train_part1_2_3]
+  training_splits:
+  - train_part1
+  - train_part1_2
+  - train_part1_2_3
   evaluation_split: test
 windows:
   obs_len: 16
@@ -50,5 +53,49 @@ policy:
   sampler_seed: 0
   seed: 42
   chunk_size: 16
-# Candidate source, K and branch eligibility are supplied by the evaluation port.
 protocols: {}
+convergence:
+  sizes:
+    1k: 1000
+    5k: 5000
+    10k: 10000
+    25k: 25000
+    50k: 50000
+    100k: 100000
+    all: null
+  models:
+    act:
+      batch_size: 32
+      world_size: 2
+      grad_accumulation: 1
+      data_unit: policy_window
+    diffusion:
+      batch_size: 16
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: policy_window
+    vjepa2_ac:
+      batch_size: 128
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: transition_pair
+    vjepa2_no_ac:
+      batch_size: 128
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: transition_pair_control
+    dexwm:
+      batch_size: 4
+      world_size: 2
+      grad_accumulation: 1
+      data_unit: dexwm_window
+    lewm:
+      batch_size: 4
+      world_size: 2
+      grad_accumulation: 1
+      data_unit: lewm_transition
+    action_degradation:
+      batch_size: 128
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: transition_pair_control
