@@ -89,6 +89,9 @@ convergence:
       world_size: 2
       grad_accumulation: 1
       data_unit: dexwm_window
+      world_size_by_size:
+        50k: 4
+        100k: 4
     lewm:
       batch_size: 4
       world_size: 2

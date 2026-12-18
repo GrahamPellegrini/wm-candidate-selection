@@ -48,7 +48,11 @@ HANDLERS = {
     },
     "summarize": {"runs": "cli.report_results"},
     "rank": {"windows": "cli.rank_windows"},
-    "converge": {"plan": "convergence.exposure", "result": "convergence.write_result"},
+    "converge": {
+        "train": "convergence.recipes",
+        "plan": "convergence.exposure",
+        "result": "convergence.write_result",
+    },
 }
 
 
