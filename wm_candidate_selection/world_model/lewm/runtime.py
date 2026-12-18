@@ -254,3 +254,172 @@ def policy_state_chunks_to_action_deltas(
     if not np.all(np.isfinite(deltas)):
         raise ValueError("Converted LeWM action deltas contain non-finite values")
     return deltas
+
+
+def rollout_history_only_candidates(
+    runtime: LewmPilotRuntime,
+    *,
+    task: str,
+    episode_id: str,
+    t0: int,
+    obs_len: int,
+    pred_len: int,
+    candidate_chunks: Sequence[np.ndarray],
+) -> np.ndarray:
+    """Predict terminal latents without reading a future/goal observation."""
+    row = align_window_to_export(
+        runtime,
+        task=task,
+        episode_id=episode_id,
+        t0=t0,
+        obs_len=obs_len,
+        pred_len=pred_len,
+    )
+    if row is None:
+        raise ValueError(f"Window {task}/{episode_id}/{t0} is not covered by the LeWM export")
+    rel_start = int(t0) - row.source_frame_start
+    history_start = row.offset + rel_start
+    history_end = history_start + int(obs_len)
+    history_pixels = np.asarray(runtime.h5file["pixels"][history_start:history_end])
+    history_actions = np.asarray(
+        runtime.h5file["action"][history_start:history_end],
+        dtype=np.float32,
+    )
+    history_states = np.asarray(
+        runtime.h5file["state"][history_start:history_end],
+        dtype=np.float32,
+    )
+    candidates = policy_state_chunks_to_action_deltas(
+        candidate_chunks,
+        current_state=history_states[-1],
+    )
+    expected_shape = (int(pred_len), int(history_actions.shape[-1]))
+    if candidates.ndim != 3 or tuple(candidates.shape[1:]) != expected_shape:
+        raise ValueError(
+            f"Expected candidate chunks (N,{expected_shape[0]},{expected_shape[1]}), "
+            f"got {tuple(candidates.shape)}"
+        )
+    if not np.all(np.isfinite(candidates)):
+        raise ValueError("LeWM candidates contain non-finite values")
+
+    num_candidates = int(candidates.shape[0])
+    normalized_history_actions = (
+        torch.from_numpy(history_actions).float() - runtime.action_mean
+    ) / runtime.action_std
+    normalized_candidates = (
+        torch.from_numpy(candidates).float() - runtime.action_mean
+    ) / runtime.action_std
+    action_sequence = torch.cat(
+        [
+            normalized_history_actions.unsqueeze(0).expand(num_candidates, -1, -1),
+            normalized_candidates,
+        ],
+        dim=1,
+    ).unsqueeze(0)
+    info = {
+        "pixels": _normalize_pixels(history_pixels).unsqueeze(1).to(runtime.device),
+    }
+    with torch.no_grad():
+        result = runtime.model.rollout(
+            info,
+            action_sequence.to(runtime.device),
+        )
+    predicted = result.get("predicted_emb")
+    if predicted is None:
+        raise RuntimeError("LeWM rollout did not return predicted_emb")
+    terminal = (
+        predicted[:, :, -1, :]
+        .detach()
+        .cpu()
+        .numpy()[0]
+        .astype(
+            np.float32,
+            copy=False,
+        )
+    )
+    if terminal.shape[0] != num_candidates or not np.all(np.isfinite(terminal)):
+        raise RuntimeError("LeWM rollout returned invalid terminal latents")
+    return terminal
+
+
+def score_history_only_candidates(
+    runtime: LewmPilotRuntime,
+    *,
+    task: str,
+    episode_id: str,
+    t0: int,
+    obs_len: int,
+    pred_len: int,
+    candidate_chunks: Sequence[np.ndarray],
+    support_latents: np.ndarray,
+    support_weight: float = 0.25,
+    action_ood_weight: float = 0.1,
+    policy_deviation_weight: float = 0.05,
+) -> dict[str, np.ndarray]:
+    """Causal LeWM score: training support proximity plus action regularizers."""
+    support = np.asarray(support_latents, dtype=np.float32)
+    if support.ndim != 2 or support.shape[0] == 0 or not np.all(np.isfinite(support)):
+        raise ValueError("A non-empty finite training-only LeWM support bank is required")
+    chunks = np.stack(
+        [np.asarray(chunk, dtype=np.float32) for chunk in candidate_chunks],
+        axis=0,
+    )
+    row = align_window_to_export(
+        runtime,
+        task=task,
+        episode_id=episode_id,
+        t0=t0,
+        obs_len=obs_len,
+        pred_len=pred_len,
+    )
+    if row is None:
+        raise ValueError(f"Window {task}/{episode_id}/{t0} is not covered by the LeWM export")
+    history_start = row.offset + int(t0) - row.source_frame_start
+    current_state = np.asarray(
+        runtime.h5file["state"][history_start + int(obs_len) - 1],
+        dtype=np.float32,
+    )
+    action_deltas = policy_state_chunks_to_action_deltas(
+        candidate_chunks,
+        current_state=current_state,
+    )
+    terminal = rollout_history_only_candidates(
+        runtime,
+        task=task,
+        episode_id=episode_id,
+        t0=t0,
+        obs_len=obs_len,
+        pred_len=pred_len,
+        candidate_chunks=candidate_chunks,
+    )
+    if terminal.shape[1] != support.shape[1]:
+        raise ValueError(
+            f"LeWM latent dimension mismatch: predictions={terminal.shape[1]}, "
+            f"support={support.shape[1]}"
+        )
+    support_distance = np.sqrt(
+        np.min(np.sum((terminal[:, None, :] - support[None, :, :]) ** 2, axis=-1), axis=1)
+    ).astype(np.float32)
+    action_min = runtime.action_min.cpu().numpy().reshape(1, 1, -1)
+    action_max = runtime.action_max.cpu().numpy().reshape(1, 1, -1)
+    below = np.maximum(action_min - action_deltas, 0.0)
+    above = np.maximum(action_deltas - action_max, 0.0)
+    action_ood = np.mean((below + above) ** 2, axis=(1, 2)).astype(np.float32)
+    policy_deviation = np.mean(
+        (chunks - chunks[0:1]) ** 2,
+        axis=(1, 2),
+    ).astype(np.float32)
+    scores = (
+        -float(support_weight) * support_distance
+        - float(action_ood_weight) * action_ood
+        - float(policy_deviation_weight) * policy_deviation
+    ).astype(np.float32)
+    if not np.all(np.isfinite(scores)):
+        raise RuntimeError("Causal LeWM scorer produced non-finite scores")
+    return {
+        "scores": scores,
+        "support_penalty": support_distance,
+        "action_penalty": action_ood,
+        "policy_dev": policy_deviation,
+        "terminal_latents": terminal,
+    }
