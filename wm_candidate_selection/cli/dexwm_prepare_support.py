@@ -81,10 +81,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--windows-pkl", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument(
-        "--host-raw-root", type=Path, required=True
-    )
-    parser.add_argument("--stored-raw-root", type=Path, default=Path("/datasets/egodex/raw"))
+    parser.add_argument("--host-raw-root", type=Path, required=True)
+    parser.add_argument("--stored-raw-root", type=Path, required=True)
     parser.add_argument("--per-task-limit", type=int, default=256)
     parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
@@ -117,7 +115,7 @@ def main() -> None:
     ids_path.write_bytes(canonical_ids)
     selected_counts = Counter((str(window.task) for window in selected))
     manifest = {
-        "schema_version": "wact.dexwm_support_selection.v1",
+        "schema_version": "wm_candidate_selection.dexwm_support_selection.v1",
         "source_windows_pkl": str(args.windows_pkl),
         "source_windows_sha256": _file_sha256(args.windows_pkl),
         "source_window_count": len(windows),

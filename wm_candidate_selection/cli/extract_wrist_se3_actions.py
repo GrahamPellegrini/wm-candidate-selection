@@ -9,10 +9,10 @@ Output: actions_wrist_se3.npy of shape (N, steps, 18) float32
 Written into the Phase 3 (dexwm_features) extraction directory.
 
 Usage (inside Docker):
-    python3 -m cli.extract_wrist_se3_actions \\
+    python3 -m wm_candidate_selection.cli.extract_wrist_se3_actions \\
         --frames-dir runs/fair_training/train_part1/_extractions/dexwm_frames \\
         --features-dir runs/fair_training/train_part1/_extractions/dexwm_features \\
-        --egodex-dir /datasets/egodex/raw/train_part1
+        --egodex-dir data/egodex/raw/train_part1
 """
 
 from __future__ import annotations
@@ -258,7 +258,7 @@ def main() -> None:
     )
     ap.add_argument(
         "--container-prefix",
-        default="/datasets/egodex/raw",
+        default=None,
         help="Container dataset prefix to remap",
     )
     ap.add_argument(
@@ -273,6 +273,8 @@ def main() -> None:
     args = ap.parse_args()
     dataset_root_remap: dict[str, str] = {}
     if args.host_prefix:
+        if not args.container_prefix:
+            ap.error("--host-prefix requires explicit --container-prefix")
         dataset_root_remap[args.container_prefix] = args.host_prefix
     elif args.egodex_dir:
         pass

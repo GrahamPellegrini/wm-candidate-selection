@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from wm_candidate_selection.world_model.evaluation_contract import (
+from wm_candidate_selection.evaluation.validation import (
     validate_causal_frozen_candidate_run,
 )
 
