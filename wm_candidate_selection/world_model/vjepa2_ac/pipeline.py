@@ -234,6 +234,8 @@ def build_vjepa2_ac_index(
         pose_manifest=pose_manifest,
         windows_pkl=windows_pkl_path,
         max_windows=None if full else max_windows,
+        obs_len=int(obs_len),
+        pred_len=int(pred_len),
         k_frames=int(k_frames),
         frame_sampling=str(frame_sampling),
         batch_size=int(batch_size),

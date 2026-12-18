@@ -39,3 +39,19 @@ def test_extraction_original_wrapper_outputs_and_resume(tmp_path, monkeypatch):
     assert extraction.run_dexwm_extraction(config) == output
     assert calls == [1]  # embedding-width probe only; every saved window was resumed
     assert len((output / "ids.jsonl").read_text().splitlines()) == 3
+
+
+def test_dexwm_extraction_records_actual_last_observation_offset(monkeypatch):
+    observed = []
+
+    def decode(**kw):
+        observed.extend(kw["frame_indices"])
+        return [np.zeros((4, 4, 3), dtype=np.uint8)]
+
+    monkeypatch.setattr(extraction, "extract_frames_opencv", decode)
+    offsets = set()
+    extraction._load_last_obs_frame(
+        dict(mp4_path="synthetic.mp4", t0=3, obs_len=16), image_size=4, offsets_seen=offsets
+    )
+    assert observed == [18]
+    assert offsets == {15}
