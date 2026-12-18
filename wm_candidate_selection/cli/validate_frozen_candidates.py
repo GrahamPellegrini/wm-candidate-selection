@@ -9,18 +9,23 @@ from wm_candidate_selection.world_model.vjepa2_ac.guard_utils import load_frozen
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Validate a frozen five-candidate artifact")
+    parser = argparse.ArgumentParser(description="Validate a frozen candidate artifact")
     parser.add_argument("--candidate-run-dir", type=Path, required=True)
     parser.add_argument("--expected-windows", type=int, required=True)
     parser.add_argument("--family", choices=["act_policy", "diffusion_policy"], required=True)
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     pool = load_frozen_candidate_pool(args.candidate_run_dir)
     if len(pool) != int(args.expected_windows):
         raise SystemExit(
             f"Candidate artifact has {len(pool)} windows; expected {args.expected_windows}"
         )
+    pool_sizes = {len(candidates) for candidates in pool.values()}
+    if len(pool_sizes) != 1 or next(iter(pool_sizes)) < 1:
+        raise SystemExit("Candidate pool must be nonempty with a consistent K")
+    pool_k = next(iter(pool_sizes))
     expected_sources = (
-        ["act", "act_prior_1", "act_prior_2", "act_prior_3", "act_prior_4"]
+        ["act", *[f"act_prior_{i}" for i in range(1, pool_k)]]
         if args.family == "act_policy"
         else None
     )
@@ -44,8 +49,8 @@ def main() -> None:
             "scorer": "none",
             "selection_mode": "policy_only",
             "candidate_source": "policy_generated_seeded",
-            "seed": 42,
-            "num_policy_candidates": 5,
+            "seed": args.seed,
+            "num_policy_candidates": pool_k,
             "num_windows": int(args.expected_windows),
             "candidates_sha256": candidate_sha256,
         }

@@ -38,7 +38,10 @@ def _build_window_stream(
             break
         t0 = _time.perf_counter()
         with torch.no_grad():
-            if int(num_policy_candidates) > 1 and hasattr(runtime, "predict_action_candidates"):
+            if hasattr(runtime, "predict_action_candidates") and (
+                int(num_policy_candidates) > 1
+                or getattr(runtime, "policy_family", lambda: "")() == "diffusion_transformer"
+            ):
                 action_chunks = runtime.predict_action_candidates(
                     batch,
                     stats=stats_device,
@@ -151,7 +154,7 @@ def _build_window_stream_from_candidates(
             meta_row = meta_rows[i] if isinstance(meta_rows, list) and i < len(meta_rows) else {}
             wid = str(meta_row.get("window_id", f"b{batch_idx}s{i}"))
             if wid not in candidate_pool:
-                continue
+                raise ValueError(f"Window missing from frozen pool: {wid}")
             candidates = candidate_pool[wid]
             tgt_tf = None
             if "tgt_tf" in batch:

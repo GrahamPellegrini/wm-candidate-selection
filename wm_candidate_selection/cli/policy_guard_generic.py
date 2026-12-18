@@ -323,6 +323,10 @@ def main() -> None:
             "lewm_support_manifest_sha256": None
             if args.lewm_support_bank is None
             else file_sha256(Path(args.lewm_support_bank) / "manifest.json"),
+            "metric_units": {
+                "translation_l2": "metres_per_axis_rmse",
+                "rotation_deg_mean": "degrees_clamped",
+            },
             "goal_source": access.goal_source,
             "task_label_used_for_retrieval": False,
             "goal_weight": float(args.goal_weight),
