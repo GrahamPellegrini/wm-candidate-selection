@@ -51,9 +51,12 @@ from wm_candidate_selection.world_model.dexwm.pooled_scorer import DexWMPooledSc
 from wm_candidate_selection.world_model.evaluation_contract import (
     assert_disjoint_episode_sources,
     file_sha256,
+    frame_causality_fields,
+    run_provenance,
 )
 from wm_candidate_selection.world_model.pointworld.action_adapter import HandToArmActionAdapter
 from wm_candidate_selection.world_model.pointworld.scorer import ActionDegradationScorer
+from wm_candidate_selection.world_model.scorer_base import InformationAccess
 from wm_candidate_selection.world_model.support_bank import ExactGlobalLatentRetriever
 from wm_candidate_selection.world_model.vjepa2_ac.act_adapter import (
     ActWorldModelAdapter,
@@ -69,11 +72,11 @@ from wm_candidate_selection.world_model.vjepa2_ac.guard_utils import (
     build_retrieval_bank,
     candidate_rows_from_manifest_decision,
     compute_term_calibration,
+    frozen_candidate_pool_k,
     load_decisions_by_window,
     load_frozen_candidate_pool,
     load_training_config,
     load_world_model_runtime,
-    score_candidate_pool,
     select_retrieval_candidates,
     window_id_from_row,
 )
@@ -86,6 +89,97 @@ from wm_candidate_selection.world_model.vjepa2_ac.validation_scope import (
     assert_validation_output_root,
 )
 from wm_candidate_selection.world_model.vjepa2_no_ac.scorer import Vjepa2NoAcScorer
+
+
+def _resolve_eligible_candidate_indices(
+    *,
+    selection_mode: str,
+    is_frozen: bool,
+    pool_k: int | None,
+    b3_eligibility: str,
+) -> tuple[int, ...] | None:
+    """Resolve explicit frozen-pool eligibility for any candidate count.
+
+    The thesis convention excludes candidate zero. An explicit all_candidates
+    configuration is a different comparison and is recorded in the manifest.
+    """
+    if selection_mode != "world_model_only" or not is_frozen:
+        return None
+    if b3_eligibility in (None, "all_candidates"):
+        return None
+    if b3_eligibility != "exclude_policy_baseline":
+        raise ValueError(
+            f"Unknown b3_eligibility: {b3_eligibility!r} "
+            "(expected 'all_candidates' or 'exclude_policy_baseline')"
+        )
+    if pool_k is None:
+        raise ValueError(
+            "b3_eligibility='exclude_policy_baseline' requires a verified frozen pool size"
+        )
+    if int(pool_k) < 2:
+        raise ValueError(
+            f"b3_eligibility='exclude_policy_baseline' needs K>=2 candidates, got K={pool_k}"
+        )
+    return tuple(range(1, int(pool_k)))
+
+
+def resolve_extraction_frame_causality(
+    extraction_manifest: dict[str, Any],
+    *,
+    obs_len: int,
+    pred_len: int,
+) -> tuple[bool | None, int | None]:
+    """Return (frames_include_prediction_horizon, max_frame_offset) for an extraction.
+
+    Manifests written after issue #44 record both directly. Older ones record only
+    ``k_frames`` and ``frame_sampling``, which is enough to recompute the frame offsets
+    exactly -- so existing extracts can be proven causal without re-extraction.
+    """
+    recorded = extraction_manifest.get("frames_include_prediction_horizon")
+    recorded_offset = extraction_manifest.get("max_frame_offset")
+    if recorded is not None and recorded_offset is not None:
+        return bool(recorded), int(recorded_offset)
+
+    k_frames = extraction_manifest.get("k_frames")
+    frame_sampling = extraction_manifest.get("frame_sampling")
+    if k_frames is None or frame_sampling is None:
+        return None, None
+    # The offsets must be recomputed against the extraction's own window geometry. Using
+    # the policy checkpoint's obs_len/pred_len is only sound when they agree; if the
+    # extraction was built with a different geometry the recomputed causality verdict
+    # would be silently wrong.
+    extraction_obs_len = extraction_manifest.get("obs_len")
+    extraction_pred_len = extraction_manifest.get("pred_len")
+    if extraction_obs_len is not None and int(extraction_obs_len) != int(obs_len):
+        raise ValueError(
+            f"Extraction manifest obs_len={extraction_obs_len} disagrees with the policy "
+            f"obs_len={obs_len}; frame causality cannot be recomputed safely."
+        )
+    if extraction_pred_len is not None and int(extraction_pred_len) != int(pred_len):
+        raise ValueError(
+            f"Extraction manifest pred_len={extraction_pred_len} disagrees with the policy "
+            f"pred_len={pred_len}; frame causality cannot be recomputed safely."
+        )
+    if str(frame_sampling) not in {"obs_only", "even", "last_obs", "mixed"}:
+        raise ValueError(
+            f"Extraction manifest records an unknown frame_sampling={frame_sampling!r}; "
+            "frame causality cannot be determined."
+        )
+
+    from wm_candidate_selection.data.video import get_frame_indices
+
+    offsets = get_frame_indices(
+        t0=0,
+        obs_len=int(obs_len),
+        pred_len=int(pred_len),
+        k_frames=int(k_frames),
+        sampling=str(frame_sampling),
+        allow_noncausal_frames=True,
+    )
+    if not offsets:
+        return None, None
+    max_offset = int(max(offsets))
+    return bool(max_offset > int(obs_len) - 1), max_offset
 
 
 def _load_dexwm_embeddings(dexwm_dir: Path) -> tuple[np.ndarray, dict[str, int]]:
@@ -118,10 +212,34 @@ def _build_dexwm_support_latents(
     )
 
 
+def _assert_candidate_source_matches_artifacts(resolved: PolicyGuardConfig) -> None:
+    """Refuse a frozen pool that candidate_source would cause us to ignore.
+
+    Passing --diffusion-candidates-run-dir without --candidate-source diffusion_frozen
+    silently generated candidates from the policy instead, running a different
+    experiment than the one asked for with nothing in the manifest to show it.
+    """
+    if str(resolved.candidate_source) in {"diffusion_frozen", "policy_frozen"}:
+        return
+    for field_name, value in (
+        ("--diffusion-candidates-run-dir", resolved.diffusion_candidates_run_dir),
+        ("--frozen-policy-candidates-run-dir", resolved.frozen_policy_candidates_run_dir),
+        ("--expected-candidate-count", resolved.expected_candidate_count),
+    ):
+        if value is not None:
+            raise ValueError(
+                f"{field_name} was given but candidate_source is "
+                f"{resolved.candidate_source!r}, so the frozen pool would be ignored and "
+                "candidates generated from the policy instead. Pass "
+                "--candidate-source diffusion_frozen (or policy_frozen)."
+            )
+
+
 def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
     from dataclasses import replace
 
     resolved = apply_selection_config(config)
+    _assert_candidate_source_matches_artifacts(resolved)
     if bool(resolved.require_window_ids_file) and resolved.window_ids_file is None:
         raise ValueError("This benchmark requires an explicit --window-ids-file")
     if bool(resolved.validation_only):
@@ -183,6 +301,47 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
         raise ValueError(
             "--support-world-model-dir and --support-windows-pkl must be provided together"
         )
+    if (
+        str(resolved.candidate_source) in {"diffusion_frozen", "policy_frozen"}
+        and bool(resolved.require_explicit_artifacts)
+        and resolved.expected_candidate_count is None
+    ):
+        raise ValueError(
+            "This benchmark requires an explicit --expected-candidate-count so the pool "
+            "size K is pinned rather than inferred from whichever file is on disk"
+        )
+    if (
+        str(resolved.selection_mode) == "world_model_only"
+        and str(resolved.candidate_source) in {"diffusion_frozen", "policy_frozen"}
+        and resolved.b3_eligibility is None
+    ):
+        raise ValueError(
+            "B3 requires explicit eligibility; use exclude_policy_baseline "
+            "for the thesis protocol (candidate 0 excluded)."
+        )
+    if str(resolved.scorer_family) == "dexwm":
+        # scorer_family=dexwm cannot produce a real result through this generic runner and
+        # never has: DexWMScorer.score_candidates() hard-fails unconditionally below because
+        # this runner only ever supplies mean-pooled (D,) latents, while DexWM's real model
+        # needs full patch-level (T, P, D) embeddings plus raw video frames to do a genuine
+        # per-candidate rollout. There is no plumbing here to supply that. Fixing it properly
+        # means re-plumbing patch-level embeddings through the generic runner for this one
+        # scorer family - a real feature, not a bug fix - nobody has done that work.
+        #
+        # Every real DexWM result on disk (DP row and ACT row alike) was produced by
+        # world_model.dexwm.native_eval / UpstreamDexWMRuntime instead, via
+        # cli/dexwm_native_eval.py --diffusion-candidates-run-dir (works with any frozen
+        # candidate pool, not just DP's). Use that. Failing fast here instead of after
+        # loading DINOv2 avoids the misleading appearance that this is an installation/
+        # import-path problem rather than an architectural one.
+        raise ValueError(
+            "scorer_family=dexwm is not implemented in this generic guard runner and cannot "
+            "be made to work without re-plumbing patch-level embeddings through it - see the "
+            "comment above this raise. Use cli.dexwm_native_eval instead "
+            "(world_model.dexwm.native_eval.run_dexwm_native_eval), which loads the real "
+            "upstream DexWM model directly and accepts any frozen candidate pool via "
+            "--diffusion-candidates-run-dir, including non-DP pools."
+        )
     checkpoint_path = (
         Path(resolved.checkpoint_path) if resolved.checkpoint_path is not None else None
     )
@@ -231,14 +390,16 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 candidates_list.append(adapter)
         if not candidates_list:
             raise FileNotFoundError(
-                f"No compatible V-JEPA2 + action head transition adapter found under {root} "
-                f"for action_repr={action_spec.action_repr} action_keys={action_spec.action_keys}"
+                "No compatible V-JEPA2 + action head transition adapter found under "
+                f"{root} for action_repr={action_spec.action_repr} "
+                f"action_keys={action_spec.action_keys}"
             )
         adapter_json = max(candidates_list, key=lambda path: path.stat().st_mtime)
     adapter_cfg = load_adapter_config(adapter_json)
     if int(adapter_cfg.action_dim) != int(expected_action_dim(action_spec)):
         raise ValueError(
-            f"Adapter action_dim {adapter_cfg.action_dim} is incompatible with "
+            "Adapter action_dim "
+            f"{adapter_cfg.action_dim} is incompatible with "
             f"action_repr={action_spec.action_repr} action_keys={action_spec.action_keys}; "
             "retrain world_model_train with the same action_repr"
         )
@@ -264,6 +425,10 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 "--dexwm-bank-dir must point to dexwm_train_bank_extract when scorer-family=dexwm"
             )
         bank_embeddings, bank_id_to_idx = _load_dexwm_embeddings(dexwm_bank_dir)
+        # Bound unconditionally: manifest_extra references it on every path, and leaving it
+        # unbound here raised NameError for scorer_family=dexwm.
+        world_model_dir = dexwm_dir
+        extraction_manifest: dict[str, Any] = {}
     else:
         world_model_dir = resolve_world_model_dir(
             resolved.split,
@@ -272,7 +437,7 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
         embeddings, _, id_to_idx, mask_by_id, goal_by_episode = load_world_model_runtime(
             world_model_dir
         )
-        _ = load_manifest(world_model_dir / "manifest.json")
+        extraction_manifest = load_manifest(world_model_dir / "manifest.json")
         bank_embeddings, bank_id_to_idx = None, None
 
     device = resolve_device(resolved.device)
@@ -291,12 +456,21 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 else resolved.frozen_policy_candidates_run_dir
             )
         )
-        frozen_candidates_by_window = load_frozen_candidate_pool(frozen_candidate_run_dir)
+        frozen_candidates_by_window = load_frozen_candidate_pool(
+            frozen_candidate_run_dir,
+            expected_k=(
+                None
+                if resolved.expected_candidate_count is None
+                else int(resolved.expected_candidate_count)
+            ),
+        )
+        frozen_pool_k = frozen_candidate_pool_k(frozen_candidates_by_window)
     else:
         runtime, stats = load_act_policy_runtime(checkpoint, device=device)
         stats_device = stats_device_dict(stats, device)
         frozen_candidate_run_dir = None
         frozen_candidates_by_window: dict = {}
+        frozen_pool_k = None
     adapter = ActWorldModelAdapter.from_adapter_json(adapter_json, device=str(device))
 
     windows_pkl = str(resolved.windows_pkl or train_cfg["windows_pkl"])
@@ -353,7 +527,33 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
     support_mask_by_id = mask_by_id
     support_windows = bundle.train_windows
     support_data_cfg = data_cfg
-    if scorer_family != "dexwm" and resolved.support_world_model_dir is not None:
+    _has_explicit_support = (
+        resolved.support_world_model_dir is not None and resolved.support_windows_pkl is not None
+    )
+    # Fail closed. Without explicit support artifacts the bank is built from
+    # bundle.train_windows, which at eval_ratio=0.0 on the test split is the *entire
+    # evaluation set* - every query then finds its own latent at distance 0. That is the
+    # transductive configuration of the June-3 canonical runs (98.49% self-in-bank) and it
+    # must never be reachable by omission.
+    if bool(resolved.require_training_only_support) and not _has_explicit_support:
+        raise ValueError(
+            "require_training_only_support=True but support artifacts are missing; "
+            "pass both --support-world-model-dir and --support-windows-pkl"
+        )
+    if (
+        scorer_family != "dexwm"
+        and not _has_explicit_support
+        and str(resolved.split) == "test"
+        and not bool(resolved.allow_transductive_support)
+    ):
+        raise ValueError(
+            "Refusing to build a support bank from the evaluation split. On split='test' "
+            "with no --support-world-model-dir/--support-windows-pkl the support set is the "
+            "evaluation set itself (transductive; each query's own latent is in its own bank). "
+            "Pass explicit support artifacts, or --allow-transductive-support to run this "
+            "deliberately as an exploratory run."
+        )
+    if scorer_family != "dexwm" and _has_explicit_support:
         support_world_model_dir = Path(resolved.support_world_model_dir)
         support_windows_pkl = Path(str(resolved.support_windows_pkl))
         support_embeddings, _, support_id_to_idx, support_mask_by_id, _ = load_world_model_runtime(
@@ -362,13 +562,21 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
         support_windows = load_windows(str(support_windows_pkl))
         support_episode_overlap_count = None
         support_data_cfg = replace(data_cfg, windows_pkl=str(support_windows_pkl), split="")
+        support_split_role = "training_only"
     else:
         support_episode_overlap_count = None
+        support_split_role = "evaluation_transductive"
     retrieval_cache_path = (
         None if resolved.retrieval_bank_cache is None else Path(resolved.retrieval_bank_cache)
     )
     retrieval_cache_contract = {
-        "schema_version": "wm_candidate_selection.vjepa2_ac_retrieval_bank_cache.v1",
+        # v2: keyed on support role and the evaluation split too. Under v1 both hash fields
+        # are None in the transductive configuration, so a transductive bank and an
+        # inductive-without-artifacts bank collided on the same cache key.
+        "schema_version": "wm_candidate_selection.vjepa2_ac_retrieval_bank_cache.v2",
+        "support_split_role": str(support_split_role),
+        "eval_split": str(resolved.split),
+        "eval_windows_pkl_sha256": file_sha256(Path(windows_pkl)),
         "support_windows_pkl_sha256": (
             None if support_windows_pkl is None else file_sha256(support_windows_pkl)
         ),
@@ -501,12 +709,21 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
         len(getattr(adapter, "_models", [])) > 1 or str(adapter_cfg.uncertainty_method) != "none"
     )
     print(
-        f"candidate_source={candidate_source} "
-        f"planner_parameterization={planner_cfg.parameterization} "
-        f"planner_num_samples={planner_cfg.num_samples} "
-        f"planner_return_topk={planner_cfg.return_topk} "
+        "candidate_source="
+        f"{candidate_source} planner_parameterization={planner_cfg.parameterization} "
+        "planner_num_samples="
+        f"{planner_cfg.num_samples} planner_return_topk={planner_cfg.return_topk} "
         f"planner_noise_scale={planner_cfg.noise_scale}"
     )
+
+    # Windows dropped inside the stream used to vanish silently, so a partial extract or a
+    # short candidate pool would quietly shrink the evaluation set instead of failing.
+    skip_counts: dict[str, int] = {
+        "missing_latent": 0,
+        "missing_goal_latent": 0,
+        "missing_frozen_candidates": 0,
+        "missing_manifest_decision": 0,
+    }
 
     def _yield_windows():
         for batch_idx, batch in enumerate(loader):
@@ -558,12 +775,14 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 window_id = batch_window_ids[sample_idx]
                 wm_idx = id_to_idx.get(window_id)
                 if wm_idx is None:
+                    skip_counts["missing_latent"] += 1
                     continue
                 current_latent = np.array(embeddings[int(wm_idx)], dtype=np.float32, copy=True)
                 goal_latent: np.ndarray | None = None
                 if str(resolved.goal_source) == "oracle_terminal":
                     goal_id = goal_by_episode.get((str(meta["task"]), str(meta["episode_id"])))
                     if goal_id is None:
+                        skip_counts["missing_goal_latent"] += 1
                         continue
                     goal_latent = np.array(
                         embeddings[int(id_to_idx[goal_id])], dtype=np.float32, copy=True
@@ -617,10 +836,11 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 elif candidate_source in {"diffusion_frozen", "policy_frozen"}:
                     frozen_candidates = frozen_candidates_by_window.get(window_id)
                     if not frozen_candidates:
+                        skip_counts["missing_frozen_candidates"] += 1
                         continue
-                    # Always score the same complete frozen pool.  B3 authority
-                    # is restricted to indices 1..4 by GuardRunConfig, while
-                    # index 0 remains the policy baseline for paired metrics.
+                    # Always score the same complete frozen pool.  B3 authority is
+                    # restricted by GuardRunConfig.eligible_candidate_indices, while index 0
+                    # remains the policy baseline for paired metrics.
                     candidates = frozen_candidates
                     # Support latents from retrieval bank (same as planner path)
                     support_latents = (
@@ -633,6 +853,7 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 elif candidate_source == "frozen_manifest":
                     manifest_payload = manifest_decisions_by_window.get(window_id)
                     if manifest_payload is None:
+                        skip_counts["missing_manifest_decision"] += 1
                         continue
                     candidates = candidate_rows_from_manifest_decision(
                         window_id=window_id,
@@ -660,24 +881,17 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                         else np.zeros((0, current_latent.shape[0]), dtype=np.float32)
                     )
                 else:
+                    # CEMP always perturbs the real ACT B1 output, for both B2 and B3 - same
+                    # generation process either way (Ch5's spec: "64 SE(3) perturbations of the
+                    # ACT B1 output" applies to both branches, not just B2). B3 previously zeroed
+                    # this base and searched broadly over dataset-wide action statistics instead,
+                    # which was a materially different search space and never matched Ch5's text;
+                    # confirmed with Graham this was wrong, not a documented design choice. B3's
+                    # distinction from B2 is entirely in eligibility (index 0/"act" excluded from
+                    # selection below), not in how the pool is generated.
                     _wm_only = str(resolved.selection_mode) == "world_model_only"
                     planner_base = np.array(base_candidate, dtype=np.float32, copy=True)
                     planner_cfg_w = planner_cfg
-                    if _wm_only:
-                        planner_base = np.zeros_like(base_candidate, dtype=np.float32)
-                        if str(planner_cfg.parameterization) == "support_mix":
-                            planner_cfg_w = planner_search_config_from_values(
-                                parameterization="raw_chunk",
-                                num_samples=int(planner_cfg.num_samples),
-                                iterations=int(planner_cfg.iterations),
-                                elite_fraction=float(planner_cfg.elite_fraction),
-                                return_topk=int(planner_cfg.return_topk),
-                                noise_scale=float(planner_cfg.noise_scale),
-                                min_std_scale=float(planner_cfg.min_std_scale),
-                                std_decay=float(planner_cfg.std_decay),
-                                basis_rank=int(planner_cfg.basis_rank),
-                                seed=int(planner_cfg.seed),
-                            )
                     _sl = support_latents
                     _os = obs_state[sample_idx]
                     _mv = mask_vec
@@ -685,6 +899,14 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                     _bc = base_candidate
 
                     def _score_planner_batch(candidate_chunks: np.ndarray) -> np.ndarray:
+                        # CEMP's internal refinement must be guided by the same scorer that
+                        # will do the final B2/B3 selection, not a hardcoded vjepa2_ac adapter
+                        # (score_candidate_pool below) - otherwise vjepa2_no_ac/pointworld_proxy
+                        # would search a candidate pool shaped by vjepa2_ac's preferences, not
+                        # their own. `scorer` is the same object instantiated per scorer_family
+                        # further down in this function; captured here by closure (safe: this
+                        # generator body only runs once run_guard iterates it, by which point
+                        # `scorer` already exists in the enclosing scope).
                         _pool = [
                             (f"planner_sample_{i}", None, candidate_chunks[i])
                             for i in range(len(candidate_chunks))
@@ -692,27 +914,19 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                         _sr = (
                             replace(resolved, policy_deviation_weight=0.0) if _wm_only else resolved
                         )
-                        _sd = score_candidate_pool(
+                        _sd = scorer.score_candidates(
                             current_latent=current_latent,
                             current_state=_os,
                             current_mask=_mv,
                             goal_latent=_gl,
                             candidates=[("act", None, _bc)] + _pool,
                             support_latents=_sl,
-                            summary_mean=summary_mean,
-                            summary_std=summary_std,
-                            adapter=adapter,
-                            action_spec=action_spec,
-                            resolved=_sr,
+                            config=_sr,
                         )
                         return np.asarray(_sd["scores"], dtype=np.float32)[1:]
 
                     anchor_chunks = None
-                    if (
-                        (not _wm_only)
-                        and str(planner_cfg_w.parameterization) == "support_mix"
-                        and support_candidates
-                    ):
+                    if str(planner_cfg_w.parameterization) == "support_mix" and support_candidates:
                         anchor_chunks = np.stack(
                             [e.action_chunk for e in support_candidates], axis=0
                         ).astype(np.float32, copy=False)
@@ -722,17 +936,6 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                         score_batch_fn=_score_planner_batch,
                         anchor_chunks=anchor_chunks,
                         window_id=window_id,
-                        lower_bound=(
-                            (chunk_mean - 2.5 * chunk_std).astype(np.float32, copy=False)
-                            if _wm_only
-                            else None
-                        ),
-                        upper_bound=(
-                            (chunk_mean + 2.5 * chunk_std).astype(np.float32, copy=False)
-                            if _wm_only
-                            else None
-                        ),
-                        scale_override=(float(np.mean(np.abs(chunk_std))) if _wm_only else None),
                     )
                     candidates = [("act", None, base_candidate)] + [
                         (f"planner_{i}", None, planner_chunks[i])
@@ -752,7 +955,6 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                     goal_latent=goal_latent,
                 )
 
-    scorer_family = str(resolved.scorer_family)
     if scorer_family == "vjepa2_ac":
         scorer = Vjepa2ActionHeadScorer(
             adapter=adapter,
@@ -787,9 +989,26 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
     guard_config = GuardRunConfig(
         selection_mode=str(resolved.selection_mode),
         eligible_candidate_indices=(
-            (1, 2, 3, 4)
-            if _is_frozen_candidates and str(resolved.selection_mode) == "world_model_only"
-            else None
+            # CEMP (candidate_source=planner): index 0 is always "act" (the real ACT B1
+            # output, included as scoring context - see _score_planner_batch/planner_base
+            # above). B2 keeps it eligible (5-candidate pool: act + 4 CEMP). B3 must never
+            # select it - the pool is act + 4 CEMP candidates generated exactly the same
+            # way as B2, but B3's argmax authority is restricted to the 4 CEMP candidates
+            # only, mirroring the frozen-pool exclude_policy_baseline convention. This is
+            # unconditional for planner sources (not behind --b3-eligibility) since there is
+            # no alternative "all_candidates" convention for CEMP the way there is for a
+            # frozen pool - B3 excluding the policy baseline is the only definition Ch5
+            # specifies for CEMP.
+            tuple(range(1, int(planner_cfg.return_topk) + 1))
+            if candidate_source == "planner" and str(resolved.selection_mode) == "world_model_only"
+            else _resolve_eligible_candidate_indices(
+                selection_mode=str(resolved.selection_mode),
+                is_frozen=_is_frozen_candidates,
+                pool_k=frozen_pool_k,
+                b3_eligibility=(
+                    None if resolved.b3_eligibility is None else str(resolved.b3_eligibility)
+                ),
+            )
         ),
         override_margin=float(resolved.override_margin),
         max_policy_deviation=float(resolved.max_policy_deviation),
@@ -814,8 +1033,27 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
         pipeline_name="benchmark Lookahead",
         schema_version="wm_candidate_selection.policy_guard_manifest.v3",
     )
+    _frames_include_horizon, _max_frame_offset = resolve_extraction_frame_causality(
+        extraction_manifest,
+        obs_len=int(action_spec.obs_len),
+        pred_len=int(action_spec.pred_len),
+    )
+
+    def _guarded_stream():
+        yield from _yield_windows()
+        total_skipped = sum(skip_counts.values())
+        if total_skipped and not bool(resolved.allow_missing_latents):
+            detail = ", ".join(
+                f"{key}={value}" for key, value in sorted(skip_counts.items()) if value
+            )
+            raise RuntimeError(
+                f"Guard skipped {total_skipped} window(s) silently ({detail}). The evaluation "
+                "set is smaller than the index implies. Fix the missing artifacts, or pass "
+                "--allow-missing-latents to accept a reduced set (recorded in the manifest)."
+            )
+
     result = run_guard(
-        window_stream=_yield_windows(),
+        window_stream=_guarded_stream(),
         scorer=scorer,
         config=guard_config,
         output_dir=output_dir,
@@ -841,11 +1079,7 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
             "support_windows_pkl_sha256": (
                 None if support_windows_pkl is None else file_sha256(support_windows_pkl)
             ),
-            "support_split_role": (
-                "training_only"
-                if support_world_model_dir is not None
-                else "evaluation_transductive"
-            ),
+            "support_split_role": str(support_split_role),
             "support_evaluation_episode_overlap_count": support_episode_overlap_count,
             "windows_pkl": windows_pkl,
             "window_ids_file": (
@@ -876,15 +1110,16 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 if str(resolved.goal_source) == "oracle_terminal"
                 else "none"
             ),
-            "goal_source": str(resolved.goal_source),
             "candidate_source": str(candidate_source),
             "eligible_candidate_indices": (
                 list(guard_config.eligible_candidate_indices)
                 if guard_config.eligible_candidate_indices is not None
-                else list(range(5))
+                else list(range(int(frozen_pool_k)))
                 if _is_frozen_candidates
                 else None
             ),
+            "k": (None if frozen_pool_k is None else int(frozen_pool_k)),
+            "b3_eligibility": str(resolved.b3_eligibility),
             "diffusion_candidates_sha256": (
                 file_sha256(Path(resolved.diffusion_candidates_run_dir) / "candidates.jsonl")
                 if candidate_source == "diffusion_frozen"
@@ -896,10 +1131,32 @@ def run_policy_guard_from_artifacts(config: PolicyGuardConfig) -> Path:
                 if frozen_candidate_run_dir is not None
                 else None
             ),
-            "candidate_selection_uses_future_frames": bool(
-                str(resolved.goal_source) == "oracle_terminal"
+            # Shared with the generic and DexWM runners so the causality rules cannot
+            # differ between them. This runner does supply goals, so goal_source drives
+            # the declaration rather than being assumed causal.
+            **frame_causality_fields(
+                access=InformationAccess(
+                    goal_source=str(resolved.goal_source),
+                    uses_future_frames=str(resolved.goal_source) == "oracle_terminal",
+                ),
+                obs_len=int(action_spec.obs_len),
+                pred_len=int(action_spec.pred_len),
+                max_frame_offset=_max_frame_offset,
+                frames_include_prediction_horizon=_frames_include_horizon,
             ),
-            "candidate_selection_uses_target_actions": False,
+            "extraction_k_frames": extraction_manifest.get("k_frames"),
+            "extraction_frame_sampling": extraction_manifest.get("frame_sampling"),
+            "windows_skipped": {key: int(value) for key, value in sorted(skip_counts.items())},
+            "windows_skipped_total": int(sum(skip_counts.values())),
+            "candidate_pool_run_dir": (
+                None if frozen_candidate_run_dir is None else str(frozen_candidate_run_dir)
+            ),
+            "retrieval_topk": int(resolved.retrieval_topk),
+            "bank_windows_per_task": int(resolved.bank_windows_per_task),
+            **run_provenance(
+                runner_family="wm_candidate_selection.policy_guard.localized_support",
+                seed=int(seed),
+            ),
             "candidate_manifest_run_dir": (
                 None
                 if resolved.candidate_manifest_run_dir is None
