@@ -17,11 +17,11 @@ class _HistoryOnlyArray:
     def __init__(self, values: np.ndarray, history_end: int) -> None:
         self.values = values
         self.history_end = history_end
-        self.reads: list[slice] = []
+        self.reads: list[slice | int] = []
 
-    def __getitem__(self, key: slice) -> np.ndarray:
-        assert isinstance(key, slice)
-        if key.stop is None or key.stop > self.history_end:
+    def __getitem__(self, key: slice | int) -> np.ndarray:
+        end = key + 1 if isinstance(key, int) else key.stop
+        if end is None or end > self.history_end:
             raise AssertionError("future frame/action access")
         self.reads.append(key)
         return self.values[key]
@@ -52,7 +52,7 @@ def _runtime() -> tuple[LewmPilotRuntime, _HistoryOnlyArray, _HistoryOnlyArray]:
         h5file={
             "pixels": pixels,
             "action": actions,
-            "state": np.zeros((64, 2), dtype=np.float32),
+            "state": _HistoryOnlyArray(np.zeros((64, 2), dtype=np.float32), history_end=16),
         },
         action_mean=torch.zeros((1, 2)),
         action_std=torch.ones((1, 2)),
@@ -93,6 +93,7 @@ def test_history_only_rollout_never_reads_future() -> None:
     assert terminal.shape == (2, 1)
     assert pixels.reads == [slice(0, 16, None)]
     assert actions.reads == [slice(0, 16, None)]
+    assert runtime.h5file["state"].reads == [slice(0, 16, None)]
 
 
 def test_causal_score_is_finite_and_uses_training_support() -> None:
