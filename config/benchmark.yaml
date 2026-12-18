@@ -1,3 +1,54 @@
-# Placeholder only. No scientific defaults are asserted by this scaffold.
 benchmark: egodex
+paths:
+  project_root: ..
+  datasets_root: ../data
+  runs_root: ../runs
+  cache_root: ../cache
+experiment:
+  seed: 42
+  split: train_part1
+  training_splits: [train_part1, train_part1_2, train_part1_2_3]
+  evaluation_split: test
+windows:
+  obs_len: 16
+  pred_len: 16
+  stride: 128
+runtime:
+  full: true
+  max_windows: 2000
+  num_workers: 4
+extraction:
+  batch_size: 4
+  k_frames: 1
+  sampling: even
+  allow_stub: false
+  required_use: noncommercial_research
+  embedding_dim: 1024
+training:
+  action_key: transforms/rightHand
+  val_ratio: 0.1
+  max_pairs: null
+  batch_size: 128
+  epochs: 30
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  hidden_dim: 512
+  dropout: 0.1
+  patience: 5
+  min_delta: 0.0001
+  cosine_weight: 0.1
+policy:
+  name: ACT
+  image_size: 96
+  batch_size: 16
+  epochs: 30
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  val_ratio: 0.1
+  stats_samples: 512
+  num_workers: 4
+  sampler_seed: 0
+  seed: 42
+  chunk_size: 16
+# Candidate source, K and branch eligibility are supplied by the evaluation port.
 protocols: {}
