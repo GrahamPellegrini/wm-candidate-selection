@@ -400,6 +400,7 @@ def finalize_guard_outputs(
             else "lewm_offline_reranking"
         ),
         override_margin=float(config.override_margin),
+        seed=int(getattr(config, "planner_seed", 0) or 0),
         runtime_seconds=runtime_seconds,
         validation=validation_payload,
     )

@@ -94,3 +94,9 @@ support helpers are reused. Package names, display names, manifest namespaces
 and configured roots follow this repository. Historical pickle identifiers are
 retained only for reading old inputs. No upstream source or model assets are
 included in this port.
+
+Selected runner fixes in `1b0cb7a298b0dade08e6b3dfcfcaec64edfef0ae` additionally
+supply flexible candidate counts, support separation, frame evidence, selection
+rates and runner provenance in these ports. Thesis B3 defaults to excluding the
+original policy candidate. This port does not copy the branch's handovers or
+one-off reports.

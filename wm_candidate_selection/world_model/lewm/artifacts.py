@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -13,8 +14,12 @@ from wm_candidate_selection.evaluation.run_io import (
     load_json_file,
     load_run_artifacts,
 )
+from wm_candidate_selection.policy.guard.selection_metrics import (
+    baseline_selection_rates,
+)
 from wm_candidate_selection.policy.shared.common import json_ready
 from wm_candidate_selection.utils.paths import BenchmarkPaths
+from wm_candidate_selection.world_model.evaluation_contract import run_provenance
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,7 @@ def write_lewm_candidate_run(
     runtime_seconds: float = 0.0,
     validation: Mapping[str, Any] | None = None,
     output_root: Path | None = None,
+    seed: int | None = None,
 ) -> Path | None:
     if not emitted_rows:
         return None
@@ -50,14 +56,13 @@ def write_lewm_candidate_run(
     run_dir = root / str(split) / str(output_name) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    act_selected = int(
-        sum(1 for row in emitted_rows if str(row.get("selected_source", "")) == "act")
-    )
     total = int(len(emitted_rows))
     metrics = {
         "num_windows": total,
-        "act_selected_rate": float(act_selected / max(total, 1)),
-        "non_act_selected_rate": float((total - act_selected) / max(total, 1)),
+        # Counted the literal "act" label, so any frozen diffusion pool reported 0.0.
+        **baseline_selection_rates(
+            Counter(str(row.get("selected_source", "")) for row in emitted_rows), num_windows=total
+        ),
         "selected_immediate_loss_total": float(
             np.mean(
                 [float(row["metrics"]["selected_immediate_loss_total"]) for row in emitted_rows]
@@ -82,6 +87,11 @@ def write_lewm_candidate_run(
 
     manifest = {
         "schema_version": "wm_candidate_selection.policy_guard_manifest.v3",
+        # This runner produced manifests with no code state, no seed and no support role,
+        # so two runs from different working trees were indistinguishable after the fact.
+        **run_provenance(
+            runner_family="wm_candidate_selection.policy_guard_lewm.planner", seed=seed
+        ),
         "pipeline_name": str(pipeline_name),
         "controller_family": str(controller_family),
         "selection_mode": str(selection_mode),
