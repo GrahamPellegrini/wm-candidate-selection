@@ -9,9 +9,7 @@ from wm_candidate_selection.utils.paths import BenchmarkPaths
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Evaluate the action-degradation control"
-    )
+    parser = argparse.ArgumentParser(description="Evaluate the action-degradation control")
     parser.add_argument("--split_name", type=str, default="train_part1")
     parser.add_argument("--world_model_dir", type=Path, default=None)
     parser.add_argument("--windows_pkl", type=Path, default=None)

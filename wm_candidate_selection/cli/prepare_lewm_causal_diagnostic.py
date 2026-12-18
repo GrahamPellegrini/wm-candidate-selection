@@ -84,6 +84,7 @@ def main() -> None:
     windows = load_windows(str(args.windows_pkl))
     windows_by_id = {window_id_of(window): window for window in windows}
     max_t0 = int(args.max_source_frame) - int(args.obs_len) - int(args.pred_len)
+    pool_k = None
     candidate_rows_by_task: dict[str, list[dict[str, Any]]] = defaultdict(list)
     with candidate_path.open(encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, start=1):
@@ -96,8 +97,12 @@ def main() -> None:
             candidates = payload.get("candidates")
             if episode_key not in eval_episodes or t0 > max_t0 or window_id not in windows_by_id:
                 continue
-            if not isinstance(candidates, list) or len(candidates) != 5:
-                raise ValueError(f"Candidate row {line_number} does not contain five candidates")
+            if not isinstance(candidates, list) or len(candidates) < 2:
+                raise ValueError(f"Candidate row {line_number} requires at least two candidates")
+            if pool_k is None:
+                pool_k = len(candidates)
+            elif len(candidates) != pool_k:
+                raise ValueError("Inconsistent candidate count")
             shapes = {
                 tuple(np.asarray(candidate["chunk"], dtype=np.float32).shape)
                 for candidate in candidates

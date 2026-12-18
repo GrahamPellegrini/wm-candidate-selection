@@ -123,7 +123,7 @@ def main() -> None:
     args = parse_args()
     info = inspect_checkpoint(args.checkpoint_path, repo_dir=args.repo_dir)
     report: dict[str, Any] = {
-        "schema_version": "wact.dexwm_audit.v1",
+        "schema_version": "wm_candidate_selection.dexwm_audit.v1",
         "checkpoint": {
             "path": str(info.checkpoint_path),
             "dataset": info.dataset,
@@ -147,7 +147,7 @@ def main() -> None:
             and info.action_dim in {18, 132}
             and (info.data_num_context == 8)
             and (info.first_weight_shape == (9, 448, 1024)),
-            "wact_policy_chunk_action_space": "wrist SE(3) chunks",
+            "policy_chunk_action_space": "wrist SE(3) chunks",
             "dexwm_action_space": "8x18 benchmark wrist SE(3) action differences"
             if info.action_dim == 18
             else "8x88x3 pose-pair tensors reduced upstream to 132 deltas",

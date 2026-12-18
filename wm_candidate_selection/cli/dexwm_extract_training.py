@@ -1,24 +1,24 @@
 """Pre-extract DexWM training data to numpy memmaps (Phase 2 and Phase 3).
 
-Phase 2 — frames:
+Phase 2 - frames:
   Decode MP4 + read HDF5 → uint8 frames + annotations.
   Eliminates 20-25s MP4 decode per batch. DINOv2 still runs at train time.
   Speedup: ~3-4x. Storage: 2.4MB/window (10k=24GB, 100k=240GB).
 
-Phase 3 — features:
+Phase 3 - features:
   Load Phase 2 frames → DINOv2 GPU pass → bfloat16 patch tokens.
   Training becomes CDiT-only (~1-2s/batch). Speedup: ~100x total.
   Storage: 8.3MB/window (10k=83GB, 100k=830GB).
 
 Examples:
     # Phase 2 only (frames):
-    python3 -m cli.dexwm_extract_training phase2 \\
-        --egodex-dir /datasets/egodex/raw/train_part1 \\
+    python3 -m wm_candidate_selection.cli.dexwm_extract_training phase2 \\
+        --egodex-dir data/egodex/raw/train_part1 \\
         --output-dir runs/extractions/dexwm/frames/train_part1 \\
         --limit-windows 10000
 
     # Phase 3 (features, requires phase2 first):
-    python3 -m cli.dexwm_extract_training phase3 \\
+    python3 -m wm_candidate_selection.cli.dexwm_extract_training phase3 \\
         --frames-dir runs/extractions/dexwm/frames/train_part1 \\
         --output-dir runs/extractions/dexwm/features/train_part1 \\
         --dexwm-repo-dir upstream/dexwm \\

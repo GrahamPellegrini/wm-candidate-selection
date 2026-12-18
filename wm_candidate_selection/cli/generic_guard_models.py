@@ -124,16 +124,9 @@ def _load_scorer(args: argparse.Namespace, device: Any, bundle_info: dict) -> An
         )
     if args.scorer == "dexwm":
         raise RuntimeError(
-            (
-                "DexWM is blocked in policy_guard_generic because this path is not"
-                " a valid implementation of benchmark-trained DexWM. The checkpoin"
-                "t is an upstream models.model.DexWM with DINOv2 patch-token input"
-                " and 8x88x3 hand/camera pose actions; generic ACT/Diffusion polic"
-                "ies only provide wrist SE(3) action chunks. Run `python3 -m cli.d"
-                "exwm_audit` to validate checkpoints/extractions, and use a native"
-                " DexWM guard once the retrieval/action-space adapter is implement"
-                "ed."
-            )
+            "DexWM is blocked in generic evaluation: wrist action chunks are incompatible "
+            "with native patch-token and full-pose inputs. Use evaluate dexwm and "
+            "validate dexwm-checkpoint with explicit native artifacts."
         )
     raise ValueError(f"Unknown scorer family: {args.scorer}")
 

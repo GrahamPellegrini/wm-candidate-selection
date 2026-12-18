@@ -14,11 +14,23 @@ from importlib.metadata import version
 from typing import Sequence
 
 HANDLERS = {
-    "index": {"windows": "cli.index_make_windows"},
+    "index": {
+        "windows": "cli.index_make_windows",
+        "vjepa2": "cli.world_model_build_vjepa2_ac_index",
+        "curriculum": "cli.prepare_vjepa2_curriculum_pilot",
+        "validation": "cli.prepare_vjepa2_downstream_validation",
+        "lewm-diagnostic": "cli.prepare_lewm_causal_diagnostic",
+    },
     "extract": {
         "dexwm": "cli.dexwm_extract_training",
         "dexwm-bank": "cli.dexwm_extract",
         "slices": "cli.export_egodex_slices",
+        "lewm": "cli.lewm_export_episodes",
+        "wrist": "cli.extract_wrist_se3_actions",
+        "action-stats": "cli.build_training_action_stats",
+        "lewm-support": "cli.build_lewm_support_bank",
+        "dexwm-support": "cli.dexwm_prepare_support",
+        "cache": "cli.data_extract",
     },
     "train": {
         "act": "cli.policy_train_act",
@@ -39,14 +51,26 @@ HANDLERS = {
         "training-action-prior": "cli.evaluate_training_action_prior",
         "baselines": "cli.evaluate_baselines",
         "compare": "cli.policy_chunk_eval",
+        "oracle": "cli.oracle_bound_eval",
+        "sweep": "cli.policy_guard_sweep",
+        "lewm-sweep": "cli.lewm_objective_sweep",
     },
     "validate": {
         "evaluation": "cli.validate_fair_evaluation",
         "candidates": "cli.validate_frozen_candidates",
         "dexwm": "cli.dexwm_validate_artifacts",
         "result": "convergence.result_schema",
+        "dexwm-checkpoint": "cli.dexwm_audit",
+        "lewm-diagnostic": "cli.validate_lewm_causal_diagnostic",
     },
-    "summarize": {"runs": "cli.report_results"},
+    "summarize": {
+        "runs": "cli.report_results",
+        "causal": "cli.analyze_causal_guard_results",
+        "dexwm": "cli.analyze_dexwm_canonical",
+        "curriculum": "cli.analyze_vjepa2_curriculum_pilot",
+        "downstream": "cli.analyze_vjepa2_downstream",
+        "convergence": "cli.report_convergence",
+    },
     "rank": {"windows": "cli.rank_windows"},
     "converge": {
         "train": "convergence.recipes",
