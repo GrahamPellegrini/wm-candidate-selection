@@ -44,3 +44,14 @@ Zero-motion and constant-velocity reference functions, pooled-seed summaries and
 their regression tests are selected from the author's original revision
 `7b819be608d237630adfb0ab841489563a51338b`. Historical result text and the
 one-off report generator are excluded.
+
+## Shared scorer and training-action prior provenance
+
+Shared numeric helpers, exact support lookup and the training statistics builder
+are original code from revision `8496263`. Information-access declarations,
+training/evaluation episode separation, flexible pool contracts, selection-rate
+helpers and the prior evaluator use approved runner revision
+`1b0cb7a298b0dade08e6b3dfcfcaec64edfef0ae`. The evaluator is renamed from
+`evaluate_lewm_action_prior` to `evaluate_training_action_prior`, and its builder
+from `build_lewm_action_stats` to `build_training_action_stats`. This fixed prior
+has no learned weights and uses no LeWM rollout or upstream model code.
