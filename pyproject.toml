@@ -17,11 +17,11 @@ dependencies = ["numpy>=1.26,<3", "PyYAML>=6,<7"]
 data = ["h5py>=3.10,<4", "Pillow>=10", "av>=12", "opencv-python-headless>=4.8", "scipy>=1.11"]
 data-training = ["torch>=2.2", "torchvision>=0.17"]
 policy = ["torch>=2.2", "torchvision>=0.17", "lerobot==0.4.4", "diffusers>=0.30", "einops>=0.7"]
-vjepa2 = ["torch>=2.2", "torchvision>=0.17", "transformers>=4.40", "timm>=1"]
+vjepa2 = ["torch>=2.2", "torchvision>=0.17", "transformers>=4.40", "timm>=1", "tqdm>=4.66"]
 lewm = ["torch>=2.2", "einops>=0.7", "h5py>=3.10,<4"]
 dexwm = ["torch>=2.2", "h5py>=3.10,<4"]
 test = ["pytest==8.3.5"]
-dev = ["pytest==8.3.5", "ruff==0.11.13", "build>=1.2,<2"]
+dev = ["pytest==8.3.5", "ruff==0.11.13", "build>=1.2,<2", "tqdm>=4.66"]
 
 [project.scripts]
 wm-candidate-selection = "wm_candidate_selection.cli:main"
