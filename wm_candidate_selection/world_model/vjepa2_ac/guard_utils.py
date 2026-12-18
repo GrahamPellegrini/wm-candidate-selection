@@ -157,12 +157,23 @@ def score_candidate_pool(
 
 def load_frozen_candidate_pool(
     run_dir: Path,
+    *,
+    expected_k: int | None = None,
 ) -> dict[str, list[tuple[str, str | None, np.ndarray]]]:
-    """Load a frozen policy candidate artifact without discarding provenance."""
+    """Load a frozen policy candidate artifact without discarding provenance.
+
+    The pool size K is inferred from the first row and every subsequent window must
+    agree.  Passing ``expected_k`` additionally pins K to a caller-supplied value, so
+    a run configured for K=8 cannot silently consume a K=5 pool.
+    """
     candidates_path = Path(run_dir) / "candidates.jsonl"
     if not candidates_path.exists():
         raise FileNotFoundError(f"candidates.jsonl not found in {run_dir}")
+    if expected_k is not None and int(expected_k) < 1:
+        raise ValueError(f"expected_k must be >= 1, got {expected_k}")
     by_window: dict[str, list[tuple[str, str | None, np.ndarray]]] = {}
+    size_histogram: dict[int, int] = {}
+    resolved_k: int | None = None if expected_k is None else int(expected_k)
     with candidates_path.open("r", encoding="utf-8") as fh:
         for line_number, line in enumerate(fh, start=1):
             if not line.strip():
@@ -174,11 +185,20 @@ def load_frozen_candidate_pool(
             if window_id in by_window:
                 raise ValueError(f"Duplicate candidate window_id: {window_id}")
             candidates = row.get("candidates", [])
-            if not isinstance(candidates, list) or len(candidates) != 5:
+            if not isinstance(candidates, list) or not candidates:
                 raise ValueError(
-                    f"Candidate window {window_id} has "
-                    f"{len(candidates) if isinstance(candidates, list) else 'invalid'} "
-                    "candidates; expected 5"
+                    f"Candidate window {window_id} has no candidate list "
+                    f"(got {type(candidates).__name__})"
+                )
+            size_histogram[len(candidates)] = size_histogram.get(len(candidates), 0) + 1
+            if resolved_k is None:
+                resolved_k = len(candidates)
+            if len(candidates) != resolved_k:
+                raise ValueError(
+                    f"Ragged candidate pool in {candidates_path}: window {window_id} has "
+                    f"{len(candidates)} candidates, expected {resolved_k}"
+                    + (" (pinned by expected_k)" if expected_k is not None else "")
+                    + f". Observed size histogram: {dict(sorted(size_histogram.items()))}"
                 )
             parsed: list[tuple[str, str | None, np.ndarray]] = []
             for candidate_index, candidate in enumerate(candidates):
@@ -199,17 +219,25 @@ def load_frozen_candidate_pool(
                     )
                 )
             by_window[window_id] = parsed
+    if not by_window:
+        raise ValueError(f"Candidate pool {candidates_path} contains no windows")
     return by_window
 
 
-def load_diffusion_candidates(run_dir: Path) -> dict[str, list[np.ndarray]]:
+def load_diffusion_candidates(
+    run_dir: Path,
+    *,
+    expected_k: int | None = None,
+) -> dict[str, list[np.ndarray]]:
     """Compatibility loader for pre-computed DP B1 candidates.
 
-    Returns {window_id: [chunk_0, ..., chunk_4]} where each chunk is (pred_len, action_dim).
+    Returns {window_id: [chunk_0, ..., chunk_{K-1}]} where each chunk is (pred_len, action_dim).
     """
     return {
         window_id: [chunk for _, _, chunk in candidates]
-        for window_id, candidates in load_frozen_candidate_pool(run_dir).items()
+        for window_id, candidates in load_frozen_candidate_pool(
+            run_dir, expected_k=expected_k
+        ).items()
     }
 
 
@@ -560,3 +588,13 @@ def passes_relative_override_constraints(
         if uncertainty_increase > float(resolved.max_uncertainty_increase_over_act):
             return "uncertainty_increase_too_large"
     return None
+
+
+def frozen_candidate_pool_k(pool: dict[str, list[tuple[str, str | None, np.ndarray]]]) -> int:
+    """Return the verified pool size K of an already-loaded frozen candidate pool."""
+    if not pool:
+        raise ValueError("Cannot resolve K from an empty candidate pool")
+    sizes = {len(candidates) for candidates in pool.values()}
+    if len(sizes) != 1:
+        raise ValueError(f"Candidate pool is ragged; observed sizes {sorted(sizes)}")
+    return int(sizes.pop())
