@@ -106,7 +106,7 @@ def get_registry_entry(
     registry: dict[str, ModelRegistryEntry], model_id: str
 ) -> ModelRegistryEntry:
     if model_id not in registry:
-        raise KeyError(f"Model '{model_id}' is not present in configs/model_registry.yaml")
+        raise KeyError(f"Model '{model_id}' is not present in config/models.yaml")
     return registry[model_id]
 
 

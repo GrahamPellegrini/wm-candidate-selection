@@ -73,6 +73,7 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
     # Load windows with custom unpickler for dead module references
     class CustomUnpickler(pickle.Unpickler):
         def find_class(self, module, name):
+            # Historical pickle identifiers are input compatibility, not output branding.
             if module.startswith("wact."):
 
                 class StubWindow:

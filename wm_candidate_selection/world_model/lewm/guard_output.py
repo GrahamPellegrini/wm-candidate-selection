@@ -340,17 +340,17 @@ def finalize_guard_outputs(
         baseline=baseline,
         windows_pkl=windows_pkl,
         output_name=(
-            "wact_lewm_world_model_candidate"
+            "lewm_world_model_candidate"
             if world_model_only
-            else "wact_lewm_candidate_world_model_candidate"
+            else "lewm_candidate_world_model_candidate"
             if candidate_world_model
-            else "wact_lewm_direct_candidate"
+            else "lewm_direct_candidate"
             if mode == "direct"
-            else "wact_lewm_planner_candidate"
+            else "lewm_planner_candidate"
             if mode == "planner"
-            else "wact_lewm_hybrid_candidate"
+            else "lewm_hybrid_candidate"
             if mode == "hybrid"
-            else "wact_lewm_candidate"
+            else "lewm_candidate"
         ),
         emitted_rows=accumulators.emitted_candidate_rows,
         candidate_count_rows=accumulators.lewm_candidate_count_rows,
