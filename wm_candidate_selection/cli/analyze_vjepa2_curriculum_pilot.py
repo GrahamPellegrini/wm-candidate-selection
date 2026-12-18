@@ -99,7 +99,7 @@ def main() -> None:
             checkpoint_path, manifest_path = _checkpoint_path(
                 Path(args.runs_root), condition, int(seed), str(spec["source_build_id"])
             )
-            checkpoint = torch.load(checkpoint_path, map_location=device)
+            checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
             config = checkpoint["config"]
             model = ActionConditionedTransition(
                 latent_dim=int(config["latent_dim"]),
