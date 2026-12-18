@@ -1,1 +1,1 @@
-"""Reserved policy diffusion package for the staged code port."""
+"""EgoDex diffusion policy components. Import runtimes and trainers from their modules."""

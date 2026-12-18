@@ -1,1 +1,1 @@
-"""Reserved policy act package for the staged code port."""
+"""EgoDex act policy components. Import runtimes and trainers from their modules."""
