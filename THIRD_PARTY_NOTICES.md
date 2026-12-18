@@ -47,6 +47,12 @@ one-off report generator are excluded.
 
 ## Shared scorer and training-action prior provenance
 
+Checkpoint loading, native action scoring, support retrieval and sparse attention
+adaptation originate in the author's source revision `8496263`. Training-only
+support separation follows the approved fixes in `1b0cb7a298b0dade08e6b3dfcfcaec64edfef0ae`.
+The external DexWM implementation, backbone and weights remain separately acquired
+under their own terms. No upstream source or model assets are vendored here.
+
 Shared numeric helpers, exact support lookup and the training statistics builder
 are original code from revision `8496263`. Information-access declarations,
 training/evaluation episode separation, flexible pool contracts, selection-rate
@@ -55,3 +61,22 @@ helpers and the prior evaluator use approved runner revision
 `evaluate_lewm_action_prior` to `evaluate_training_action_prior`, and its builder
 from `build_lewm_action_stats` to `build_training_action_stats`. This fixed prior
 has no learned weights and uses no LeWM rollout or upstream model code.
+
+## World-model training port provenance
+
+The action-conditioned transition head, training pair loading, world-model I/O,
+training workspace helpers, V-JEPA2 + action head trainer, DexWM artifact checks
+and DexWM training wrapper originate in the author's source revision `8496263`.
+The LeWM command builder is extracted from that revision's
+`src/cli/lewm_train_pilot.py`, preserving its scientific overrides. Package imports,
+manifest namespaces and display names use this repository's name. Historical
+pickle names and required external DexWM patch markers remain compatibility
+identifiers. The selected #45 branch does not change these training algorithms;
+its DexWM trainer change only deduplicates an identical SHA-256 helper.
+
+LeWM delegates to separately installed `lucas-maes/le-wm`,
+`galilai-group/stable-worldmodel` and `galilai-group/stable-pretraining`, all MIT
+licensed at the installation revisions recorded in `config/models.yaml`.
+Their own license notices remain in their checkouts. These pins are not claims
+about historical experiment provenance, and no upstream code or weights are
+included here. DexWM retains the noncommercial terms described above.

@@ -34,3 +34,18 @@ models:
 
 # Weight paths and immutable hub revisions must be supplied before model execution.
 # Retained source used hub_ref=main; this is metadata, not a reproducible model pin.
+
+# Installation pins selected for this port, not inferred historical run revisions.
+lewm_training_upstreams:
+  - name: le-wm
+    url: https://github.com/lucas-maes/le-wm.git
+    revision: 8edfeb336732b5f3ce7b8b210d0ba370a09e2cac
+    license: MIT
+  - name: stable-worldmodel
+    url: https://github.com/galilai-group/stable-worldmodel.git
+    revision: 21446f1ede6d5284e981bd7b47f432b994e6d812
+    license: MIT
+  - name: stable-pretraining
+    url: https://github.com/galilai-group/stable-pretraining.git
+    revision: e10d4279c607b8068f7fcf08946e61117e1880a6
+    license: MIT
