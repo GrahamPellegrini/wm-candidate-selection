@@ -1,1 +1,1 @@
-"""Reserved world_model vjepa2_no_ac package for the staged code port."""
+"""V-JEPA2 no-AC control."""
