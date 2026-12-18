@@ -30,6 +30,9 @@ from wm_candidate_selection.policy.guard.chunk_metrics import (
     aggregate_chunk_metrics,
     per_sample_chunk_metrics,
 )
+from wm_candidate_selection.policy.guard.selection_metrics import (
+    baseline_selected_count as _baseline_selected_count,
+)
 from wm_candidate_selection.policy.shared.common import json_ready, resolve_ordered_window_ids
 from wm_candidate_selection.policy.shared.constants import DEFAULT_ACTION_KEYS
 from wm_candidate_selection.policy.shared.data import (
@@ -47,11 +50,22 @@ from wm_candidate_selection.world_model.dexwm.scorer import (
 )
 from wm_candidate_selection.world_model.dexwm.upstream_runtime import UpstreamDexWMRuntime
 from wm_candidate_selection.world_model.evaluation_contract import (
+    CONTRACT_REQUIRED_FIELDS,
     TRAINING_SUPPORT_ROLES,
     assert_disjoint_episode_sources,
+    candidate_selection_contract_fields,
+    run_provenance,
 )
 from wm_candidate_selection.world_model.evaluation_contract import file_sha256 as _file_sha256
+from wm_candidate_selection.world_model.scorer_base import CAUSAL_ACCESS
 from wm_candidate_selection.world_model.vjepa2_ac.guard_utils import load_diffusion_candidates
+
+# DP-mode scoring encodes exactly one frame: the last frame of the observation window,
+# t0 + obs_len - 1. Kept as constants so the causality fields in the manifest are read off
+# the same values the extraction actually uses and cannot drift apart from it.
+_DEXWM_OBS_LEN = 16
+_DEXWM_PRED_LEN = 16
+_DEXWM_OBSERVATION_FRAME_OFFSETS = (_DEXWM_OBS_LEN - 1,)
 
 
 @dataclass(frozen=True)
@@ -73,6 +87,8 @@ class DexWMNativeEvalConfig:
     support_seed: int = 42
     support_task_scoped: bool = False
     support_split_role: str = "unspecified"
+    allow_transductive_support: bool = False
+    expected_candidate_count: int | None = None
     candidate_batch_size: int = 1
     limit_windows: int | None = None
     single_window_index: int | None = None
@@ -106,6 +122,19 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
             "Frozen-candidate DexWM evaluation requires an explicit "
             "--support-split-role of training_only or evaluation_transductive"
         )
+    if (
+        dp_branch is not None
+        and str(config.support_split_role) == "evaluation_transductive"
+        and not bool(config.allow_transductive_support)
+    ):
+        raise ValueError(
+            "--support-split-role evaluation_transductive builds the support bank from the "
+            "evaluation split, so each query can retrieve its own embedding. This is an "
+            "exploratory configuration, not a primary result. Pass "
+            "--allow-transductive-support to acknowledge it; the run is then stamped "
+            "evaluation_role=exploratory_transductive and cannot pass the fair-evaluation "
+            "contract."
+        )
     started = time.time()
     baseline = load_run_artifacts(Path(config.baseline_run_dir))
     action_keys = tuple(str(k) for k in baseline.manifest.get("action_keys", DEFAULT_ACTION_KEYS))
@@ -127,8 +156,15 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
                 "from the matching training scale"
             )
         dp_candidates_by_window = load_diffusion_candidates(
-            Path(config.diffusion_candidates_run_dir)
+            Path(config.diffusion_candidates_run_dir),
+            expected_k=(
+                None
+                if config.expected_candidate_count is None
+                else int(config.expected_candidate_count)
+            ),
         )
+        _pool_sizes = {len(v) for v in dp_candidates_by_window.values()}
+        dp_pool_k = int(next(iter(_pool_sizes))) if len(_pool_sizes) == 1 else None
         bank_windows = _windows_by_id(load_windows(config.bank_windows_pkl))
         support_episode_overlap_count = (
             assert_disjoint_episode_sources(eval_windows.values(), bank_windows.values())
@@ -212,8 +248,8 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
         windows_pkl=str(config.windows_pkl),
         observation_keys=action_keys,
         action_keys=action_keys,
-        obs_len=16,
-        pred_len=16,
+        obs_len=_DEXWM_OBS_LEN,
+        pred_len=_DEXWM_PRED_LEN,
     )
     decisions: list[dict[str, Any]] = []
     selected_counts: dict[str, int] = {}
@@ -243,9 +279,9 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
             candidates: list[tuple[str, str | None, np.ndarray, np.ndarray]] = []
             if is_dp_mode:
                 dp_chunks = dp_candidates_by_window.get(str(window_id), [])
-                if len(dp_chunks) < 5:
+                if dp_pool_k is None or len(dp_chunks) != dp_pool_k:
                     raise RuntimeError(
-                        f"Expected 5 DP candidates for {window_id}, got {len(dp_chunks)}"
+                        f"Expected {dp_pool_k} DP candidates for {window_id}, got {len(dp_chunks)}"
                     )
                 branch_chunks = dp_chunks if dp_branch == "b2" else dp_chunks[1:]
                 source_offset = 0 if dp_branch == "b2" else 1
@@ -437,9 +473,11 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
     metrics_summary.update(
         {
             "num_windows": len(decisions),
-            "act_selected_rate": float(selected_counts.get("act", 0) / max(1, len(decisions))),
+            "act_selected_rate": float(
+                _baseline_selected_count(selected_counts) / max(1, len(decisions))
+            ),
             "non_act_selected_rate": float(
-                1.0 - selected_counts.get("act", 0) / max(1, len(decisions))
+                1.0 - _baseline_selected_count(selected_counts) / max(1, len(decisions))
             ),
             "candidate_count_mean": float(np.mean(candidate_counts)),
             "candidate_count_max": int(max(candidate_counts)),
@@ -458,6 +496,11 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
     )
     manifest = {
         "schema_version": "wm_candidate_selection.policy_guard_manifest.v3",
+        **run_provenance(
+            runner_family="wm_candidate_selection.dexwm_native_eval",
+            seed=int(config.support_seed),
+        ),
+        "k": (dp_pool_k if is_dp_mode else None),
         "pipeline_name": _pipeline_name(config),
         "policy_family": metrics_summary["policy_family"],
         "wm_family": "dexwm_native",
@@ -496,13 +539,25 @@ def run_dexwm_native_eval(config: DexWMNativeEvalConfig) -> Path:
             else "oracle_future_patch_mse"
         ),
         "support_role": str(config.support_split_role) if is_dp_mode else "model_native_retrieval",
-        "support_split_role": str(config.support_split_role) if is_dp_mode else None,
         "support_information_access": (
             "training_split_only"
             if is_dp_mode and str(config.support_split_role) in TRAINING_SUPPORT_ROLES
             else ("evaluation_transductive" if is_dp_mode else None)
         ),
-        "support_evaluation_episode_overlap_count": support_episode_overlap_count,
+        "evaluation_role": (
+            "exploratory_transductive"
+            if is_dp_mode and str(config.support_split_role) == "evaluation_transductive"
+            else "primary"
+        ),
+        # The contract block, built by the shared emitter so this runner cannot drift
+        # from the V-JEPA2 + action head one again. It has no goal, no task conditioning and no
+        # policy-deviation term, so several of these are constants of the scoring design.
+        **_dexwm_contract_fields(
+            config,
+            dp_branch=dp_branch,
+            k=dp_pool_k,
+            overlap=support_episode_overlap_count,
+        ),
         "support_windows_per_task": int(config.support_windows_per_task),
         "support_seed": int(config.support_seed),
         "retrieval_topk": int(config.retrieval_topk),
@@ -658,9 +713,11 @@ def merge_dexwm_native_shards(
     metrics_summary.update(
         {
             "num_windows": len(decisions),
-            "act_selected_rate": float(selected_counts.get("act", 0) / max(1, len(decisions))),
+            "act_selected_rate": float(
+                _baseline_selected_count(selected_counts) / max(1, len(decisions))
+            ),
             "non_act_selected_rate": float(
-                1.0 - selected_counts.get("act", 0) / max(1, len(decisions))
+                1.0 - _baseline_selected_count(selected_counts) / max(1, len(decisions))
             ),
             "candidate_count_mean": float(np.mean(candidate_counts)),
             "candidate_count_max": int(max(candidate_counts)),
@@ -702,10 +759,12 @@ def merge_dexwm_native_shards(
         "candidate_scoring_objective": first_manifest.get("candidate_scoring_objective"),
         "support_role": first_manifest.get("support_role"),
         "support_information_access": first_manifest.get("support_information_access"),
-        "support_split_role": first_manifest.get("support_split_role"),
-        "support_evaluation_episode_overlap_count": first_manifest.get(
-            "support_evaluation_episode_overlap_count"
-        ),
+        # Carried wholesale from the constant list, so a field added to the contract
+        # reaches the merged manifest without anyone remembering to extend this.
+        **{
+            key: first_manifest.get(key)
+            for key in (*CONTRACT_REQUIRED_FIELDS, "b3_eligibility", "evaluation_role")
+        },
         "support_windows_per_task": first_manifest.get("support_windows_per_task"),
         "support_seed": first_manifest.get("support_seed"),
         "retrieval_topk": first_manifest.get("retrieval_topk"),
@@ -799,6 +858,58 @@ def _selection_mode_from_parts(mode: str, dp_branch: str | None) -> str:
     if dp_branch == "b3":
         return "world_model_only"
     return str(mode)
+
+
+def _dexwm_contract_fields(
+    config: DexWMNativeEvalConfig,
+    *,
+    dp_branch: str | None,
+    k: int | None,
+    overlap: int | None,
+) -> dict[str, Any]:
+    """The shared contract block, or explicit nulls outside frozen-candidate mode.
+
+    Retrieval mode scores against the true future patches, so it is oracle-conditioned
+    and deliberately not a candidate for the frozen-candidate contract.
+    """
+    if dp_branch is None or k is None:
+        return {field: None for field in CONTRACT_REQUIRED_FIELDS} | {
+            "b3_eligibility": None,
+            "candidate_source": _candidate_source(config),
+            "selection_mode": _selection_mode(config),
+            "candidate_selection_uses_future_frames": True,
+            "candidate_selection_uses_target_actions": False,
+        }
+    return candidate_selection_contract_fields(
+        branch=str(dp_branch),
+        k=int(k),
+        b3_eligibility="exclude_policy_baseline",
+        candidate_source=_candidate_source(config),
+        selection_mode=_selection_mode(config),
+        # Encodes one frame at t0 + obs_len - 1 and no goal: causal.
+        access=CAUSAL_ACCESS,
+        support_split_role=str(config.support_split_role),
+        support_evaluation_episode_overlap_count=overlap,
+        retrieval_scope=("task" if config.support_task_scoped else "global"),
+        task_label_used_for_retrieval=bool(config.support_task_scoped),
+        # No policy-deviation term exists in this scorer.
+        policy_deviation_weight=0.0,
+        obs_len=_DEXWM_OBS_LEN,
+        pred_len=_DEXWM_PRED_LEN,
+        observation_frame_offsets=_DEXWM_OBSERVATION_FRAME_OFFSETS,
+    )
+
+
+def _dexwm_eligible_indices(dp_branch: str | None, k: int | None) -> list[int] | None:
+    """Frozen-pool indices the argmax ranges over.
+
+    B2 ranks all K. B3 drops index 0 from the pool it builds (`dp_chunks[1:]`), which is
+    `exclude_policy_baseline` in the contract's vocabulary. The reported baseline is
+    candidate 0 in both branches, so B3 stays a paired comparison against B1.
+    """
+    if dp_branch is None or k is None:
+        return None
+    return list(range(k)) if dp_branch == "b2" else list(range(1, int(k)))
 
 
 def _candidate_source(config: DexWMNativeEvalConfig) -> str:
@@ -951,7 +1062,7 @@ def extract_dexwm_window_arrays(window: Any) -> tuple[np.ndarray, np.ndarray, np
 
 
 def extract_dexwm_observation_arrays(
-    window: Any, *, obs_len: int = 16
+    window: Any, *, obs_len: int = _DEXWM_OBS_LEN
 ) -> tuple[np.ndarray, np.ndarray]:
     current = int(window.t0) + int(obs_len) - 1
     frame = _read_frames(Path(window.mp4_path), np.asarray([current], dtype=np.int32))
