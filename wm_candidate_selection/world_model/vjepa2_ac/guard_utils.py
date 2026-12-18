@@ -19,9 +19,10 @@ from wm_candidate_selection.policy.shared.data import (
 from wm_candidate_selection.world_model.scorer_base import nearest_latent_dist, normalize_term
 from wm_candidate_selection.world_model.vjepa2_ac.action_repr import (
     ActionConditioningSpec,
+    policy_state_from_window,
     summarize_policy_chunk,
 )
-from wm_candidate_selection.world_model.vjepa2_ac.guard_config import PolicyGuardConfig
+from wm_candidate_selection.world_model.vjepa2_ac.guard_config import PolicyGuardConfig, _BankEntry
 
 
 def action_ood(summary_action, mean, std):
@@ -285,7 +286,7 @@ def candidate_rows_from_manifest_decision(
         if reference_window is None:
             continue
         chunk, _ = future_action_chunk_from_window(reference_window, data_cfg)
-        rows.append((source, reference_window_id, np.asarray(chunk, dtype=np.float32, copy=False)))
+        rows.append((source, reference_window_id, np.array(chunk, dtype=np.float32, copy=False)))
         seen_sources.add(source)
     return rows
 
@@ -368,3 +369,194 @@ def apply_selection_config(config: PolicyGuardConfig) -> PolicyGuardConfig:
             if current == default:
                 updated = replace(updated, **{key: payload[key]})
     return updated
+
+
+def zscore(values: np.ndarray) -> np.ndarray:
+    from wm_candidate_selection.policy.guard.comparison_utils import zscore as shared_zscore
+
+    return shared_zscore(np.asarray(values, dtype=np.float32).reshape(-1))
+
+
+def hybrid_retrieval_scores(
+    *,
+    current_latent: np.ndarray,
+    current_state: np.ndarray,
+    current_mask: np.ndarray,
+    entries: Sequence[_BankEntry],
+    candidate_ids: Sequence[int],
+) -> np.ndarray:
+    latent_d = np.asarray(
+        [
+            float(np.sqrt(np.mean(np.square(entries[int(idx)].latent - current_latent))))
+            for idx in candidate_ids
+        ],
+        dtype=np.float32,
+    )
+    state_d = np.asarray(
+        [
+            float(np.sqrt(np.mean(np.square(entries[int(idx)].current_state - current_state))))
+            for idx in candidate_ids
+        ],
+        dtype=np.float32,
+    )
+    mask_d = np.asarray(
+        [
+            float(np.sqrt(np.mean(np.square(entries[int(idx)].mask_vec - current_mask))))
+            for idx in candidate_ids
+        ],
+        dtype=np.float32,
+    )
+    return (zscore(latent_d) + zscore(state_d) + zscore(mask_d)).astype(np.float32, copy=False)
+
+
+def build_retrieval_bank(
+    *,
+    windows: Sequence[Any],
+    data_cfg: IndexedPolicyDataConfig,
+    embeddings: np.memmap,
+    id_to_idx: dict[str, int],
+    mask_by_id: Mapping[str, np.ndarray],
+    spec: ActionConditioningSpec,
+    per_task_limit: int,
+) -> tuple[list[_BankEntry], dict[str, list[int]], np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(int(data_cfg.seed))
+    shuffled = list(windows)
+    rng.shuffle(shuffled)
+    per_task: dict[str, int] = {}
+    entries: list[_BankEntry] = []
+    summary_rows: list[np.ndarray] = []
+    action_chunks: list[np.ndarray] = []
+    for window in shuffled:
+        task = str(window.task)
+        if per_task.get(task, 0) >= int(per_task_limit):
+            continue
+        window_id = f"{window.task}/{window.episode_id}/{int(window.t0)}"
+        wm_idx = id_to_idx.get(window_id)
+        if wm_idx is None:
+            continue
+        action_chunk, _ = future_action_chunk_from_window(window, data_cfg)
+        current_state = policy_state_from_window(
+            window, obs_len=spec.obs_len, action_keys=spec.action_keys
+        )
+        summary_action = summarize_policy_chunk(
+            current_state=current_state, action_chunk=action_chunk, spec=spec
+        )
+        entries.append(
+            _BankEntry(
+                window_id=window_id,
+                task=task,
+                latent=np.array(embeddings[int(wm_idx)], dtype=np.float32, copy=True),
+                action_chunk=np.array(action_chunk, dtype=np.float32, copy=True),
+                summary_action=np.array(summary_action, dtype=np.float32, copy=True),
+                current_state=np.array(current_state, dtype=np.float32, copy=True),
+                mask_vec=np.asarray(
+                    mask_by_id.get(window_id, np.zeros(3, dtype=np.float32)), dtype=np.float32
+                ).reshape(-1),
+            )
+        )
+        summary_rows.append(summary_action)
+        action_chunks.append(np.array(action_chunk, dtype=np.float32, copy=True))
+        per_task[task] = per_task.get(task, 0) + 1
+    if not entries:
+        raise RuntimeError(
+            "Failed to build a retrieval bank from ACT train windows and world-model latents"
+        )
+    task_to_indices: dict[str, list[int]] = {}
+    for idx, entry in enumerate(entries):
+        task_to_indices.setdefault(entry.task, []).append(idx)
+    summary_stack = np.stack(summary_rows, axis=0).astype(np.float32, copy=False)
+    action_chunk_stack = np.stack(action_chunks, axis=0).astype(np.float32, copy=False)
+    return (
+        entries,
+        task_to_indices,
+        summary_stack.mean(axis=0).astype(np.float32, copy=False),
+        np.maximum(summary_stack.std(axis=0), 1e-6).astype(np.float32, copy=False),
+        action_chunk_stack.mean(axis=0).astype(np.float32, copy=False),
+        np.maximum(action_chunk_stack.std(axis=0), 1e-6).astype(np.float32, copy=False),
+    )
+
+
+def select_retrieval_candidates(
+    *,
+    current_latent: np.ndarray,
+    current_state: np.ndarray,
+    current_mask: np.ndarray,
+    task: str,
+    entries: Sequence[_BankEntry],
+    task_to_indices: dict[str, list[int]],
+    topk: int,
+    retrieval_metric: str,
+    retrieval_scope: str = "task",
+) -> list[_BankEntry]:
+    if str(retrieval_scope) not in {"task", "global"}:
+        raise ValueError(f"Unsupported retrieval_scope: {retrieval_scope}")
+    candidate_ids = (
+        list(range(len(entries)))
+        if str(retrieval_scope) == "global"
+        else task_to_indices.get(str(task), list(range(len(entries))))
+    )
+    if not candidate_ids:
+        return []
+    if len(candidate_ids) <= int(topk):
+        return [entries[idx] for idx in candidate_ids]
+    if str(retrieval_metric) == "hybrid":
+        dists = hybrid_retrieval_scores(
+            current_latent=current_latent,
+            current_state=current_state,
+            current_mask=current_mask,
+            entries=entries,
+            candidate_ids=candidate_ids,
+        )
+    else:
+        latents = np.stack([entries[idx].latent for idx in candidate_ids], axis=0)
+        diff = latents - current_latent.reshape(1, -1)
+        dists = np.square(diff).sum(axis=1).astype(np.float32, copy=False)
+    order = np.argpartition(dists, kth=int(topk) - 1)[: int(topk)]
+    order = order[np.argsort(dists[order])]
+    return [entries[candidate_ids[int(i)]] for i in order]
+
+
+def compute_term_calibration(rows: Mapping[str, list[float]]) -> dict[str, dict[str, float]]:
+    out: dict[str, dict[str, float]] = {}
+    for key, values in rows.items():
+        vec = np.asarray(values, dtype=np.float32).reshape(-1)
+        out[str(key)] = {
+            "mean": float(vec.mean()) if vec.size else 0.0,
+            "std": float(max(vec.std(), 1e-6)) if vec.size else 1.0,
+        }
+    return out
+
+
+def quantile(values: Sequence[float], q: float) -> float:
+    if not values:
+        return 0.0
+    vec = np.asarray(values, dtype=np.float32)
+    return float(np.quantile(vec, q))
+
+
+def passes_relative_override_constraints(
+    *,
+    idx: int,
+    progress: np.ndarray,
+    support_penalty: np.ndarray,
+    action_penalty: np.ndarray,
+    uncertainty_penalty: np.ndarray,
+    resolved: PolicyGuardConfig,
+    uncertainty_available: bool,
+) -> str | None:
+    progress_gain = float(progress[idx] - progress[0])
+    if progress_gain < float(resolved.min_progress_gain_over_act):
+        return "progress_gain_too_small"
+    if resolved.max_support_increase_over_act is not None:
+        support_increase = float(support_penalty[idx] - support_penalty[0])
+        if support_increase > float(resolved.max_support_increase_over_act):
+            return "support_increase_too_large"
+    if resolved.max_action_ood_increase_over_act is not None:
+        action_increase = float(action_penalty[idx] - action_penalty[0])
+        if action_increase > float(resolved.max_action_ood_increase_over_act):
+            return "action_ood_increase_too_large"
+    if uncertainty_available and resolved.max_uncertainty_increase_over_act is not None:
+        uncertainty_increase = float(uncertainty_penalty[idx] - uncertainty_penalty[0])
+        if uncertainty_increase > float(resolved.max_uncertainty_increase_over_act):
+            return "uncertainty_increase_too_large"
+    return None
