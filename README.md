@@ -43,3 +43,32 @@ Use `run_wm_extraction` for implemented DexWM frame/features extraction. Its
 feature route requires separately configured upstream code and weights. V-JEPA2
 model delegates become executable with the later model port. Candidate counts,
 candidate sources and branch eligibility remain for the later evaluation port.
+
+### World-model training ports
+
+The V-JEPA2 + action head trainer consumes extracted latent transition pairs;
+its CPU test performs one real optimizer update. DexWM training is an external
+process wrapper. Its CPU smoke test uses a miniature external trainer that takes
+one optimizer step and writes a checkpoint; this does not validate the native
+DexWM network or a GPU training environment. Native DexWM training additionally
+requires the external convergence, extracted-feature and distributed-forward
+patches checked by the wrapper. External patch marker names are compatibility
+identifiers retained from the source implementation.
+
+LeWM training needs the upstream install. In an isolated Python environment,
+first run `./install.sh '[lewm]'`, then
+`./install.sh --lewm /chosen/upstream/root`. The three source revisions are pinned
+in `config/models.yaml`; these are installation pins selected for this port,
+not asserted historical training revisions. No upstream source is vendored.
+A complete native training run at these installation pins has not been validated.
+
+`wm_candidate_selection.cli.lewm_train_pilot` exposes `LeWMTrainingConfig`,
+`build_lewm_command` and `run_lewm_training`. Supply the three installed checkout
+paths, an export directory, output root and exported action dimension. Preparation
+is the default; `prepare_only=False` executes upstream training. The command
+preserves linear learning-rate scaling from batch 128 at 5e-5, the positive
+`max_steps` cap, and the 9999 epoch ceiling used when steps govern termination.
+The CPU contract test checks the complete argument list and saved provenance.
+It does not train a LeWM network. Actual execution records upstream revisions
+and dirty state, accelerator and device count. Planned exposure and actual
+consumed examples must be reported separately.

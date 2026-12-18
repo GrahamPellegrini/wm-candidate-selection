@@ -52,3 +52,22 @@ adaptation originate in the author's source revision `8496263`. Training-only
 support separation follows the approved fixes in `1b0cb7a298b0dade08e6b3dfcfcaec64edfef0ae`.
 The external DexWM implementation, backbone and weights remain separately acquired
 under their own terms. No upstream source or model assets are vendored here.
+
+## World-model training port provenance
+
+The action-conditioned transition head, training pair loading, world-model I/O,
+training workspace helpers, V-JEPA2 + action head trainer, DexWM artifact checks
+and DexWM training wrapper originate in the author's source revision `8496263`.
+The LeWM command builder is extracted from that revision's
+`src/cli/lewm_train_pilot.py`, preserving its scientific overrides. Package imports,
+manifest namespaces and display names use this repository's name. Historical
+pickle names and required external DexWM patch markers remain compatibility
+identifiers. The selected #45 branch does not change these training algorithms;
+its DexWM trainer change only deduplicates an identical SHA-256 helper.
+
+LeWM delegates to separately installed `lucas-maes/le-wm`,
+`galilai-group/stable-worldmodel` and `galilai-group/stable-pretraining`, all MIT
+licensed at the installation revisions recorded in `config/models.yaml`.
+Their own license notices remain in their checkouts. These pins are not claims
+about historical experiment provenance, and no upstream code or weights are
+included here. DexWM retains the noncommercial terms described above.
