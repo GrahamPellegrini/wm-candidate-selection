@@ -7,7 +7,10 @@ paths:
 experiment:
   seed: 42
   split: train_part1
-  training_splits: [train_part1, train_part1_2, train_part1_2_3]
+  training_splits:
+  - train_part1
+  - train_part1_2
+  - train_part1_2_3
   evaluation_split: test
 windows:
   obs_len: 16
@@ -50,5 +53,322 @@ policy:
   sampler_seed: 0
   seed: 42
   chunk_size: 16
-# Candidate source, K and branch eligibility are supplied by the evaluation port.
-protocols: {}
+protocols:
+  canonical:
+    evaluation_split: test
+    candidate_source: explicit_frozen_policy_pool
+    k: explicit_fixed_K_at_least_2
+    b1: policy candidate index 0
+    b2: highest score among all K
+    b3: highest score among indices 1 through K-1
+    support: training-only and episode-disjoint
+    goal_source: none
+  historical_strategy1:
+    windows: obs16_pred16_s128
+    max_eval_batches: 100000
+    eval_ratio: 0.0
+    vjepa2_conditioning_mode: lean
+    goal_source: none
+    warning: Historical LeWM full-episode exports do not establish causal validity; generic DexWM is invalid.
+  historical_lewm_validation:
+    modes:
+    - hybrid
+    - world_model
+    artifacts: explicit matching ACT checkpoint, LeWM export, training pilot and baseline
+    warning: Full-episode export and oracle goal use must be declared.
+  canonical_comparison_pairs:
+  - - b1_diff
+    - b2_diff_dexwm
+  - - b1_diff
+    - b3_diff_dexwm
+  - - b1_act
+    - b1_diffusion
+  - - b1_act
+    - b2_vjepa2_ac
+  - - b1_act
+    - b3_vjepa2_ac
+  - - b2_vjepa2_ac
+    - b3_vjepa2_ac
+  - - b1_act
+    - b2_vjepa2_no_ac
+  - - b1_act
+    - b3_vjepa2_no_ac
+  - - b1_act
+    - b2_action_degradation
+  - - b1_act
+    - b3_action_degradation
+  - - b1_act
+    - b2_lewm
+  - - b1_act
+    - b3_lewm
+  - - b1_act
+    - b2_diff_vjepa2_ac
+  - - b1_act
+    - b3_diff_vjepa2_ac
+  - - b1_diffusion
+    - b2_diff_vjepa2_ac
+  - - b1_diffusion
+    - b3_diff_vjepa2_ac
+  - - b1_diffusion
+    - b2_diff_action_degradation
+  - - b1_diffusion
+    - b3_diff_action_degradation
+convergence:
+  sizes:
+    1k: 1000
+    5k: 5000
+    10k: 10000
+    25k: 25000
+    50k: 50000
+    100k: 100000
+    all: null
+  models:
+    act:
+      batch_size: 32
+      world_size: 2
+      grad_accumulation: 1
+      data_unit: policy_window
+    diffusion:
+      batch_size: 16
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: policy_window
+    vjepa2_ac:
+      batch_size: 128
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: transition_pair
+    vjepa2_no_ac:
+      batch_size: 128
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: transition_pair_control
+    dexwm:
+      batch_size: 4
+      world_size: 2
+      grad_accumulation: 1
+      data_unit: dexwm_window
+      world_size_by_size:
+        50k: 4
+        100k: 4
+    lewm:
+      batch_size: 4
+      world_size: 2
+      grad_accumulation: 1
+      data_unit: lewm_transition
+    action_degradation:
+      batch_size: 128
+      world_size: 1
+      grad_accumulation: 1
+      data_unit: transition_pair_control
+recipes:
+  dexwm_progressive_se3_train_part1:
+    command:
+    - train
+    - dexwm
+    - --repo-dir
+    - '{repo_dir}'
+    - --egodex-train-dir
+    - '{raw_view}'
+    - --extracted-train-dir
+    - '{features_dir}'
+    - --output-root
+    - '{output_root}'
+    - --action-dim
+    - '18'
+    - --action-diff
+    - --keys
+    - wrist_se3
+    - --do-compile
+    - --devices
+    - '3'
+    - --batch-size
+    - '4'
+    - --num-workers
+    - '2'
+    - --split
+    - train_part1
+    - --max-train-batches
+    - '12500'
+    planned_item_opportunities: 150000
+    initialization: fresh
+    data_unit: dexwm_window
+  dexwm_progressive_se3_train_part1_2:
+    command:
+    - train
+    - dexwm
+    - --repo-dir
+    - '{repo_dir}'
+    - --egodex-train-dir
+    - '{raw_view}'
+    - --extracted-train-dir
+    - '{features_dir}'
+    - --output-root
+    - '{output_root}'
+    - --action-dim
+    - '18'
+    - --action-diff
+    - --keys
+    - wrist_se3
+    - --do-compile
+    - --devices
+    - '3'
+    - --batch-size
+    - '4'
+    - --num-workers
+    - '2'
+    - --split
+    - train_part1_2
+    - --max-train-batches
+    - '12500'
+    - --resume
+    - '{stage1_checkpoint}'
+    - --reset-training-state
+    planned_item_opportunities: 150000
+    initialization: explicit_previous_stage_weights_reset_state
+    data_unit: dexwm_window
+  dexwm_progressive_se3_train_part1_2_3:
+    command:
+    - train
+    - dexwm
+    - --repo-dir
+    - '{repo_dir}'
+    - --egodex-train-dir
+    - '{raw_view}'
+    - --extracted-train-dir
+    - '{features_dir}'
+    - --output-root
+    - '{output_root}'
+    - --action-dim
+    - '18'
+    - --action-diff
+    - --keys
+    - wrist_se3
+    - --do-compile
+    - --devices
+    - '3'
+    - --batch-size
+    - '4'
+    - --num-workers
+    - '2'
+    - --split
+    - train_part1_2_3
+    - --max-train-batches
+    - '12500'
+    - --resume
+    - '{stage2_checkpoint}'
+    - --reset-training-state
+    planned_item_opportunities: 150000
+    initialization: explicit_previous_stage_weights_reset_state
+    data_unit: dexwm_window
+  dexwm_fixed100k:
+    command:
+    - train
+    - dexwm
+    - --repo-dir
+    - '{repo_dir}'
+    - --egodex-train-dir
+    - '{raw_view}'
+    - --extracted-train-dir
+    - '{features_dir}'
+    - --output-root
+    - '{output_root}'
+    - --action-dim
+    - '18'
+    - --action-diff
+    - --keys
+    - wrist_se3
+    - --do-compile
+    - --devices
+    - '3'
+    - --batch-size
+    - '4'
+    - --num-workers
+    - '2'
+    - --split
+    - '{split}'
+    - --global-seed
+    - '0'
+    - --fixed-exposure-items
+    - '100000'
+    - --max-train-batches
+    - '8333'
+    - --expected-selection-sha256
+    - '{selection_sha256}'
+    - --protocol-plan
+    - '{protocol_plan}'
+    - --pretrain-validation-report
+    - '{pretrain_validation_report}'
+    independent_scales: true
+    exact_consumption_requires_trainer_report: true
+    selection_seed: 42
+    temporal_seed: 0
+    augmentation_seed: 0
+    feature_augmentation: native_seeded
+    feature_validation: full token scan and wrist SE3 required before training
+  diffusion_strategy1_rerun:
+    command:
+    - train
+    - diffusion
+    - --split
+    - '{split}'
+    - --windows-pkl
+    - '{windows_pkl}'
+    - --output-root
+    - '{output_root}'
+    - --epochs
+    - '1'
+    - --batch-size
+    - '32'
+    - --max-train-batches
+    - '1042'
+    - --distributed
+    launcher_processes: 3
+    planned_item_opportunities: 100032
+    data_unit: policy_window
+    resume: false
+  dexwm_native_training_support:
+    command:
+    - evaluate
+    - dexwm
+    - --split
+    - test
+    - --baseline-run-dir
+    - '{baseline_run_dir}'
+    - --checkpoint-path
+    - '{checkpoint_path}'
+    - --windows-pkl
+    - '{test_windows_pkl}'
+    - --bank-windows-pkl
+    - '{training_windows_pkl}'
+    - --bank-emb-dir
+    - '{bank_emb_dir}'
+    - --repo-dir
+    - '{repo_dir}'
+    - --output-root
+    - '{output_root}'
+    - --mode
+    - '{mode}'
+    - --retrieval-topk
+    - '8'
+    - --support-windows-per-task
+    - '256'
+    - --support-seed
+    - '42'
+    - --support-split-role
+    - training_only
+    native_action_contract: true
+    shards: use --num-shards and --shard-index; merge requires complete nonoverlapping coverage
+  paired_comparison:
+    command:
+    - evaluate
+    - compare
+    - --baseline-run-dir
+    - '{baseline_run_dir}'
+    - --candidate-run-dir
+    - '{candidate_run_dir}'
+    - --windows-pkl
+    - '{test_windows_pkl}'
+    - --output-root
+    - '{output_root}'
+    join_key: window_id
