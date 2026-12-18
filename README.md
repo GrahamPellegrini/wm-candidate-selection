@@ -89,3 +89,57 @@ Ties use average ranks; constant or nonfinite rows are counted as undefined.
 The saved-pool audit uses historical `translation_l2`, the translation error
 divided by square root of three, in metres per axis. This positive constant
 does not change ranks. The command runner will be connected in a later split.
+
+## Table 6.1 B1 regression
+
+The saved-decision replay needs only the base package and test tools, runs on
+CPU, and loads no model, checkpoint, HDF5 or pickle. In a fresh clone:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+python -m pytest -q -s tests/test_b1_regression.py
+# With the external frozen-input reference configured:
+export B1_REGRESSION_REFERENCE=/chosen/reference.json
+python -m pytest -q -s tests/test_b1_regression.py
+```
+
+The tiny fixture always runs. The real-data test skips only when the environment
+variable is unset or empty; configured missing files, bad hashes, incomplete
+windows, or differing candidate-0 chunks fail. Expected means and 95% intervals
+are the printed values in Table 6.1, `tab:branch1_baseline`, from the corrected
+thesis. Each comparison prints its unrounded value and absolute difference.
+Translation is the historical RMS-per-axis convention; rotation is degrees.
+All windows across seeds 42/43/44 contribute to the mean. Intervals use 2,000
+draws resampling seeds, then episodes within each sampled seed, with random seed
+20260907. Episode order follows first appearance in the saved decisions.
+
+Keep the reference JSON and research artifacts outside this repository. Its
+schema is `{"test_index": FILE, "policies": {"DP": SEEDS, "ACT": SEEDS}}`.
+`FILE` is `{"path": "relative/or/absolute/path", "sha256": "64 hex digits"}`;
+relative paths resolve beside the reference JSON. `SEEDS` has exactly the keys
+`"42"`, `"43"`, `"44"`, each containing:
+
+```json
+{
+  "manifest": {"path": "run/manifest.json", "sha256": "..."},
+  "decisions": {"path": "run/decisions.jsonl", "sha256": "..."},
+  "candidates": {"path": "run/candidates.jsonl", "sha256": "..."},
+  "n_windows": 7607,
+  "n_episodes": 3229,
+  "window_ids_sha256": "..."
+}
+```
+
+The window digest hashes sorted window IDs, UTF-8 encoded, each followed by a
+newline. Pin hashes from reviewed frozen artifacts before running the test;
+do not refresh them to silence failures. Use corrected ACT seed 42, plus the
+original seed 43/44 policy runs. The replay verifies pool hashes against both
+the external reference and each run manifest, and checks all six window sets
+agree. It aggregates `act_immediate_translation_l2` and
+`act_immediate_rotation_deg_mean` from decisions, after verifying the saved
+`act_action_chunk` equals pool candidate 0. This validates frozen-error
+aggregation and provenance, not recomputation of errors from raw target poses,
+training, or the origin of artifacts before they were pinned. The test index is
+hash-checked without deserializing it.
