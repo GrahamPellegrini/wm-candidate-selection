@@ -1,91 +1,233 @@
 # World-model candidate selection
 
 EgoDex benchmark code for selecting policy action candidates with world models.
+The package includes data indexing, policy/model training wrappers, frozen pools,
+causal evaluation checks, motion baselines and numerical reporting.
 
-This stage provides package setup only. Data, policy and model implementations
-will arrive in later pull requests. The command currently offers help and version
-information; it does not run experiments.
+## Setup
+
+Use Python 3.10 or newer in a separate environment. Install only the model groups
+you need. Acquire EgoDex separately under its dataset terms; no data, weights or
+upstream model source is bundled.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[dev]'
-wm-candidate-selection --help
-python scripts/run.py --version
-ruff check .
-python -m pytest
+python -m pip install -e '.[dev,data,policy,evaluation]'
+python scripts/run.py --help
+wm-candidate-selection --version
 ```
 
-Optional dependency groups are `data`, `policy`, `vjepa2`, `lewm` and `dexwm`.
-These are starting dependency declarations, not validated model environments;
-upstream code, pinned revisions and weights will be handled in the model stage.
-Choose local roots using `config/paths.example.env`. Configuration files contain
-placeholders until their protocol and model ports are validated.
+The console command, `python -m wm_candidate_selection` and `python scripts/run.py`
+use the same dispatcher. Each invocation performs one bounded operation and exits.
+Use `<command> <handler> --help` for the retained options; some older handlers use
+underscores in their option names.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development rules and
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency boundaries.
+| Command | Main handlers |
+|---|---|
+| `index` | `windows`, `vjepa2`, `curriculum`, `validation`, `lewm-diagnostic` |
+| `extract` | `dexwm`, `dexwm-bank`, `lewm`, `wrist`, `slices`, `action-stats`, support banks |
+| `train` | `act`, `diffusion`, `vjepa2-action-head`, `vjepa2-no-ac`, `action-degradation`, `lewm`, `dexwm`, `recipe` |
+| `freeze` | `policy` |
+| `evaluate` | `act`, `guard`, `generic`, `lewm`, `dexwm`, `training-action-prior`, `baselines`, `compare`, `oracle` |
+| `validate` | `candidates`, `evaluation`, `dexwm`, `dexwm-checkpoint`, `lewm-diagnostic`, `result` |
+| `summarize` | `runs`, `causal`, `dexwm`, `curriculum`, `downstream`, `convergence` |
+| `rank` | `windows` |
+| `converge` | `plan`, `train`, `result` |
 
-## Data and portable roots
+Optional groups are `data`, `data-training`, `policy`, `vjepa2`, `lewm`, `dexwm`,
+and `evaluation`. External repositories and weight/revision pins are described
+in `config/models.yaml` and `THIRD_PARTY_NOTICES.md`. The upstream licenses still
+apply when original wrapper code is MIT licensed.
 
-Install `pip install -e '.[data]'` for HDF5, video and numerical extraction
-helpers. Dataset loaders additionally require `.[data-training]`. Indexing and
-path helpers do not require model weights. `config/benchmark.yaml` carries the
-retained observation, prediction, stride and training defaults; relative paths
-resolve beside that YAML file through `BenchmarkPaths.from_config(...)`.
-Environment overrides are listed in `config/paths.example.env`. Empty overrides
-use the configured defaults. Relocating a trusted local pickle index requires
-explicit source and destination roots through `SOURCE_DATA_ROOT`/`DATA_ROOT` or
-`SOURCE_OUTPUT_ROOT`/`OUTPUT_ROOT`; there are no machine-specific path guesses.
-Only load pickle indices you trust, since pickle can execute Python code.
+Choose roots in `config/paths.example.env` or pass explicit paths. Relative paths
+in `BenchmarkPaths.from_config(path)` resolve beside that YAML file. For installed
+wheels, keep the configuration files and set `PROJECT_ROOT` to the directory that
+contains `config/benchmark.yaml`; convergence reads its schedule there. Use only
+trusted pickle indices and checkpoints, since their loaders can execute Python.
 
-The legacy `DataExtractor` placeholder routes raise `NotImplementedError`.
-Use `run_wm_extraction` for implemented DexWM frame/features extraction. Its
-feature route requires separately configured upstream code and weights. V-JEPA2
-model delegates become executable with the later model port. Candidate counts,
-candidate sources and branch eligibility remain for the later evaluation port.
+## Minimal EgoDex path
 
-### World-model training ports
+Run from the checkout. Choose your local dataset and output roots below. The raw
+layout is `<split>/<task>/<episode>.hdf5` with a paired `.mp4`. Train and test
+must contain separate episodes. This is a runnable recipe, not evidence that a
+native training run or its upstream environment was validated by the CPU tests.
 
-The V-JEPA2 + action head trainer consumes extracted latent transition pairs;
-its CPU test performs one real optimizer update. DexWM training is an external
-process wrapper. Its CPU smoke test uses a miniature external trainer that takes
-one optimizer step and writes a checkpoint; this does not validate the native
-DexWM network or a GPU training environment. Native DexWM training additionally
-requires the external convergence, extracted-feature and distributed-forward
-patches checked by the wrapper. External patch marker names are compatibility
-identifiers retained from the source implementation.
+```sh
+export DATA_ROOT="$PWD/data"
+export OUTPUT_ROOT="$PWD/runs"
+export PROJECT_ROOT="$PWD"
+TRAIN_RAW="$DATA_ROOT/egodex/raw/train_part1"
+TEST_RAW="$DATA_ROOT/egodex/raw/test"
+TRAIN_INDEX="$OUTPUT_ROOT/index/train_part1"
+TEST_INDEX="$OUTPUT_ROOT/index/test"
 
-LeWM training needs the upstream install. In an isolated Python environment,
-first run `./install.sh '[lewm]'`, then
-`./install.sh --lewm /chosen/upstream/root`. The three source revisions are pinned
-in `config/models.yaml`; these are installation pins selected for this port,
-not asserted historical training revisions. No upstream source is vendored.
-A complete native training run at these installation pins has not been validated.
+python scripts/run.py index windows --data-dir "$TRAIN_RAW" --output-dir "$TRAIN_INDEX"
+python scripts/run.py index windows --data-dir "$TEST_RAW" --output-dir "$TEST_INDEX"
+TRAIN_WINDOWS="$TRAIN_INDEX/windows_obs16_pred16_s128.pkl"
+TEST_WINDOWS="$TEST_INDEX/windows_obs16_pred16_s128.pkl"
 
-`wm_candidate_selection.cli.lewm_train_pilot` exposes `LeWMTrainingConfig`,
-`build_lewm_command` and `run_lewm_training`. Supply the three installed checkout
-paths, an export directory, output root and exported action dimension. Preparation
-is the default; `prepare_only=False` executes upstream training. The command
-preserves linear learning-rate scaling from batch 128 at 5e-5, the positive
-`max_steps` cap, and the 9999 epoch ceiling used when steps govern termination.
-The CPU contract test checks the complete argument list and saved provenance.
-It does not train a LeWM network. Actual execution records upstream revisions
-and dirty state, accelerator and device count. Planned exposure and actual
-consumed examples must be reported separately.
-## Ranking audit
+python scripts/run.py train act --split train_part1 --windows-pkl "$TRAIN_WINDOWS" \
+  --output-root "$OUTPUT_ROOT/act-training" --epochs 1 --max-train-batches 15 --seed 42
+```
 
-Install `pip install -e '.[evaluation]'` for the CPU ranking audit.
-`wm_candidate_selection.evaluation.ranking.load_rows(run_dir, {}, {})` reads
-saved manifests, decisions and complete candidate pools, recomputes translation
-errors, and checks them against the saved selected action. Pass the returned
-rows as `summarize({"42": rows})` for the mean and episode-clustered 95% interval.
-Physical episodes stay together across fixed seeds in each bootstrap draw.
+Choose the exact checkpoint produced by that command. Set `ACT_CHECKPOINT` to its
+path. No command searches for the latest checkpoint in the examples below.
 
-`window_correlations(scores, errors)` accepts aligned arrays of shape
-`(windows, K)` with any fixed `K >= 2`. The default treats scores as costs;
-pass `score_direction="higher"` to either ranking loader or correlation function
-for higher-is-better scores. Positive correlation always means better ranking.
-Ties use average ranks; constant or nonfinite rows are counted as undefined.
-The saved-pool audit uses historical `translation_l2`, the translation error
-divided by square root of three, in metres per axis. This positive constant
-does not change ranks. The command runner will be connected in a later split.
+```sh
+python scripts/run.py freeze policy --policy act --checkpoint-path "$ACT_CHECKPOINT" \
+  --split test --windows-pkl "$TEST_WINDOWS" --output-root "$OUTPUT_ROOT/frozen" \
+  --num-policy-candidates 5 --eval-ratio 0 --seed 42
+```
+
+Set `FROZEN_RUN` to the exact directory printed by the freeze command. Keep its
+manifest and `candidates.jsonl` together. The same file must be reused by B2/B3.
+
+```sh
+python scripts/run.py validate candidates --candidate-run-dir "$FROZEN_RUN" \
+  --family act_policy --expected-windows "$TEST_WINDOW_COUNT" --seed 42
+python scripts/run.py evaluate baselines --windows-pkl "$TEST_WINDOWS" \
+  --output-dir "$OUTPUT_ROOT/baselines"
+```
+
+`TEST_WINDOW_COUNT` is the count printed by indexing, not a fixed dataset-wide
+constant. For diffusion pools, use `--policy diffusion_transformer`, the matching
+checkpoint and `--family diffusion_policy`. Diffusion noise is keyed by seed,
+window ID and candidate index; changing batch size or K preserves existing draws.
+
+For V-JEPA2 + action head, install `.[vjepa2]`. Build explicit lean training/test
+extractions, train on the training extraction, then score the frozen test pool:
+
+```sh
+python scripts/run.py index vjepa2 --split_name train_part1 --windows_pkl "$TRAIN_WINDOWS" \
+  --conditioning_mode lean --full --world_model_root "$OUTPUT_ROOT/vjepa2"
+python scripts/run.py index vjepa2 --split_name test --windows_pkl "$TEST_WINDOWS" \
+  --conditioning_mode lean --full --world_model_root "$OUTPUT_ROOT/vjepa2"
+python scripts/run.py train vjepa2-action-head --split_name train_part1 \
+  --world_model_dir "$TRAIN_EMBEDDINGS" --windows_pkl "$TRAIN_WINDOWS" \
+  --output_root "$OUTPUT_ROOT/action-head" --epochs 1 --max_pairs 896
+python scripts/run.py evaluate guard --split test --checkpoint-path "$ACT_CHECKPOINT" \
+  --windows-pkl "$TEST_WINDOWS" \
+  --world-model-dir "$TEST_EMBEDDINGS" --adapter-json "$ACTION_HEAD_ADAPTER" \
+  --support-world-model-dir "$TRAIN_EMBEDDINGS" --support-windows-pkl "$TRAIN_WINDOWS" \
+  --candidate-source policy_frozen --frozen-policy-candidates-run-dir "$FROZEN_RUN" \
+  --require-explicit-artifacts --goal-source none --goal-weight 0 --retrieval-scope global \
+  --selection-mode best_score --output-root "$OUTPUT_ROOT/b2"
+```
+
+Set `TRAIN_EMBEDDINGS`, `TEST_EMBEDDINGS` and `ACTION_HEAD_ADAPTER` to the explicit
+artifacts printed by extraction/training. Pin backbone revisions/weights in the
+model configuration before execution. For B3 change selection mode to
+`world_model_only`, set `--policy-deviation-weight 0`, and choose another output
+root. B3 defaults to excluding policy candidate 0. Validate each resulting run:
+
+```sh
+python scripts/run.py validate evaluation --candidate-run-dir "$FROZEN_RUN" \
+  --guard-run-dir "$B2_RUN" --branch b2 --expected-candidate-source policy_frozen \
+  --expected-windows "$TEST_WINDOW_COUNT" --output-json "$B2_RUN/fair_validation.json"
+```
+
+Repeat with `B3_RUN` and `--branch b3`. The validator checks hashes, causal claims,
+training-only support, zero episode overlap, source order, eligibility and window
+coverage. Generic DexWM wrist scoring is rejected; use native `evaluate dexwm`
+with its patch-token/full-pose artifacts and explicit training support instead.
+
+## Branches, model names and units
+
+- B1 selects the policy baseline at candidate index 0 from the saved pool.
+- B2 selects the highest score among all K candidates, including index 0.
+- B3 selects among indices 1 through K-1 and uses no policy-deviation penalty.
+  The shared low-level eligibility API retains its historical default; the
+  public runner makes exclusion explicit. Any all-candidate ablation must be labelled.
+- A pool has a consistent, explicit K. Ranking requires K >= 2. B3 requires a
+  nonempty eligible set. Pool source, SHA-256, seed and episode identity travel
+  with evaluation artifacts.
+- Names are V-JEPA2 + action head, V-JEPA2 no-AC, action-degradation control,
+  LeWM rollout, DexWM, and training-action prior. The internal `pointworld` package
+  is the action-degradation control, not a trained native PointWorld model.
+- `translation_l2` is the historical translation RMSE per axis, equal to Euclidean
+  translation distance divided by sqrt(3). `translation_euclidean_m` is distance
+  in metres. Rotation metrics are degrees with the retained acos clamp. Normalized
+  policy losses and each model's convergence loss have their own units and cannot
+  be pooled as physical position errors.
+- Historical LeWM terminal-image scoring is oracle conditioned. Causal LeWM uses
+  history only and training-only normalization/support. Reports retain this distinction.
+
+The training-action prior uses fixed training delta statistics with no learned
+weights. `extract action-stats` builds them; `evaluate training-action-prior`
+scores a frozen pool. Expected episode/row counts are explicit audit gates.
+`extract cache` exposes the historical cache helper; unimplemented extraction
+routes raise `NotImplementedError`. Use the implemented family-specific extractors.
+
+## Numerical reporting and ranking
+
+Create a JSON file mapping branch names to exact run directories:
+`{"branch_runs":{"b1":"/chosen/run1","b2":"/chosen/run2"},"pairwise_runs":{}}`.
+Paths may be relative to that JSON file. Summaries preserve missing values as null
+and retain saved metric-unit metadata.
+
+```sh
+python scripts/run.py summarize runs --runs-json run-pins.json --output-dir report
+python scripts/run.py rank windows --runs-json seed-pins.json --score-direction higher \
+  --bootstrap-samples 10000 --output report/ranking.json
+```
+
+`seed-pins.json` maps fixed seed labels to saved B2/B3 runs. Use `higher` for
+higher-is-better guard scores and `lower` for costs. Positive Spearman always means
+better ranking. Ties use average ranks; constant/nonfinite windows are undefined.
+The bootstrap resamples whole physical episodes jointly across seeds. The audit
+recomputes candidate errors and verifies the saved selected action/error.
+
+Baseline `--references-json` accepts aligned per-window errors for all six
+`act_seed42/43/44` and `dp_seed42/43/44` references plus ordered `window_ids`.
+It pools seed errors before computing relative changes, including ACT seed42.
+
+## Exposure convergence and historical recipes
+
+```sh
+python scripts/run.py converge plan --output plans.json
+python scripts/run.py converge train --model act --size 1k --inputs-json inputs.json \
+  --output-dir runs/convergence/act/1k --prepare-only
+```
+
+For ACT/DP, `inputs.json` supplies `windows_pkl`. V-JEPA2/control also requires
+`world_model_dir`. LeWM supplies `lewm_config` with the explicit upstream paths,
+export and action dimension described by `LeWMTrainingConfig`. DexWM supplies
+`repo_dir`, `egodex_train_dir`, `extracted_train_dir`, `feature_window_count`,
+`frames_dir` and `selection_sha256`; execution performs full feature validation.
+Remove `--prepare-only` to execute one cell. This does not mark a cell completed.
+After training, `converge result` requires its exact `--manifest-path`; then use
+`validate result` and `summarize convergence` to read validated cells.
+
+The six sizes are 1k, 5k, 10k, 25k, 50k, 100k across seven families. The default
+planner emits these 42 cells; `all` is an explicit optional entry. Exposure is
+optimizer steps times global batch, in each family's data unit. Planned item
+opportunities are distinct from measured consumption. No-AC/control can have
+fewer distinct available pairs than the requested cap. DexWM uses four processes
+at 50k/100k and two below. DexWM has seed42 only. LeWM seed43/44 are repeat labels;
+`--device cpu` records one execution process while retaining historical planned
+world size two. Actual consumed items remain unknown until measured.
+
+`train recipe --name NAME --inputs-json pins.json` prints a named historical
+command from `config/benchmark.yaml`; add `--execute` to run it. Progressive DexWM
+uses explicit parent checkpoints and resets training state at stages 2/3 (150,000
+planned opportunities/stage). Independent fixed100k has no parent and requires
+its protocol/validation pins. The historical diffusion rerun uses three processes
+and 100,032 planned opportunities. Native DexWM training support and the 18 paired
+comparisons retain separate names. These historical routes do not redefine the
+canonical causal protocol. The audited simulated DexWM trainer was dropped
+because it contained no model or optimizer.
+
+## Verification
+
+```sh
+ruff check .
+CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 python -m pytest -q
+python -m build
+```
+
+Tests exercise synthetic indices, real small optimizer updates where applicable,
+argument forwarding, frozen-pool contracts and numerical checks on CPU. They do
+not establish native GPU training, a complete dataset run or numerical thesis
+reproduction. See `CONTRIBUTING.md` and `THIRD_PARTY_NOTICES.md` for contribution
+and dependency boundaries.
