@@ -13,7 +13,7 @@ import numpy as np
 def _load_policy(args: argparse.Namespace, device: Any) -> Any:
     import torch
 
-    ckpt = torch.load(str(args.checkpoint_path), map_location=device)
+    ckpt = torch.load(str(args.checkpoint_path), map_location=device, weights_only=False)
     if args.policy == "act":
         from wm_candidate_selection.policy.act.act import load_act_policy_runtime
 

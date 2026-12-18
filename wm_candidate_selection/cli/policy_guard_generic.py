@@ -86,7 +86,9 @@ def main() -> None:
     )
     from wm_candidate_selection.policy.shared.data import IndexedPolicyDataConfig
 
-    ckpt_cfg = torch.load(str(args.checkpoint_path), map_location="cpu").get("policy_config", {})
+    ckpt_cfg = torch.load(str(args.checkpoint_path), map_location="cpu", weights_only=False).get(
+        "policy_config", {}
+    )
     data_cfg = IndexedPolicyDataConfig(
         windows_pkl=windows_pkl,
         split=args.split,
