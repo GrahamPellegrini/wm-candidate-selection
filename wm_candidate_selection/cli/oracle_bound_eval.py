@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from reporting.benchmarking import load_run_artifacts
 
+from wm_candidate_selection.evaluation.run_io import load_run_artifacts
 from wm_candidate_selection.policy.guard.chunk_metrics import (
     action_chunk_to_tf,
     per_sample_chunk_metrics,
