@@ -1,4 +1,36 @@
-# Fill pinned external revisions and license metadata during the model port.
-# Published names: V-JEPA2 + action head, V-JEPA2 no-AC,
-# action-degradation control, LeWM rollout, DexWM, training-action prior.
-models: {}
+models:
+  - id: facebook/v-jepa2-vit-large
+    provider: Meta AI
+    source_url: https://huggingface.co/collections/facebook/v-jepa-2
+    license: cc-by-nc-4.0
+    license_url: https://creativecommons.org/licenses/by-nc/4.0/
+    allowed_use:
+      - noncommercial_research
+    default_for_repo: true
+    notes: >
+      Primary V-JEPA2 backbone choice for this repository while usage remains
+      noncommercial research. Canonical runtime path uses PyTorch Hub to align
+      with author tooling.
+    loader: torch_hub
+    hub_repo: facebookresearch/vjepa2
+    hub_entrypoint: vjepa2_vit_large
+    hub_ref: main
+
+  - id: facebook/v-jepa2-vit-giant
+    provider: Meta AI
+    source_url: https://huggingface.co/collections/facebook/v-jepa-2
+    license: cc-by-nc-4.0
+    license_url: https://creativecommons.org/licenses/by-nc/4.0/
+    allowed_use:
+      - noncommercial_research
+    default_for_repo: false
+    notes: >
+      Fallback option if V-JEPA2-AC integration or checkpoint availability changes.
+      Not the default path for this repository at the moment.
+    loader: torch_hub
+    hub_repo: facebookresearch/vjepa2
+    hub_entrypoint: vjepa2_vit_giant
+    hub_ref: main
+
+# Weight paths and immutable hub revisions must be supplied before model execution.
+# Retained source used hub_ref=main; this is metadata, not a reproducible model pin.

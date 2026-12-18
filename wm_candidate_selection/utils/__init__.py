@@ -1,1 +1,1 @@
-"""Reserved utils package for the staged code port."""
+"""EgoDex utils helpers."""

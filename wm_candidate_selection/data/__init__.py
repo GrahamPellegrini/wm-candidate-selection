@@ -1,1 +1,1 @@
-"""Reserved data package for the staged code port."""
+"""EgoDex data helpers."""
