@@ -132,7 +132,7 @@ class ActionDegradationScorer:
                 accum_uncertainty += (
                     np.asarray(next_unc, dtype=np.float32).reshape(-1) * step_weight
                 )
-                terminal_latents = np.asarray(latent_step, dtype=np.float32, copy=True)
+                terminal_latents = np.array(latent_step, dtype=np.float32, copy=True)
             support_penalty = accum_support / max(total_weight, 1e-6)
             uncertainty_penalty = accum_uncertainty / max(total_weight, 1e-6)
 
