@@ -149,7 +149,7 @@ def main() -> None:
         "lewm",
         "action_degradation",
     ]
-    sizes = args.sizes or get_sample_names()
+    sizes = args.sizes or [size for size in get_sample_names() if size != "all"]
     rows = [
         asdict(
             plan_exposure(
