@@ -106,7 +106,8 @@ python scripts/run.py index vjepa2 --split_name test --windows_pkl "$TEST_WINDOW
 python scripts/run.py train vjepa2-action-head --split_name train_part1 \
   --world_model_dir "$TRAIN_EMBEDDINGS" --windows_pkl "$TRAIN_WINDOWS" \
   --output_root "$OUTPUT_ROOT/action-head" --epochs 1 --max_pairs 896
-python scripts/run.py evaluate guard --split test --windows-pkl "$TEST_WINDOWS" \
+python scripts/run.py evaluate guard --split test --checkpoint-path "$ACT_CHECKPOINT" \
+  --windows-pkl "$TEST_WINDOWS" \
   --world-model-dir "$TEST_EMBEDDINGS" --adapter-json "$ACTION_HEAD_ADAPTER" \
   --support-world-model-dir "$TRAIN_EMBEDDINGS" --support-windows-pkl "$TRAIN_WINDOWS" \
   --candidate-source policy_frozen --frozen-policy-candidates-run-dir "$FROZEN_RUN" \
