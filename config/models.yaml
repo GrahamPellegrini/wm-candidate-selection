@@ -1,0 +1,4 @@
+# Fill pinned external revisions and license metadata during the model port.
+# Published names: V-JEPA2 + action head, V-JEPA2 no-AC,
+# action-degradation control, LeWM rollout, DexWM, training-action prior.
+models: {}
