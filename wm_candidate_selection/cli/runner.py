@@ -33,6 +33,7 @@ HANDLERS = {
         "cache": "cli.data_extract",
     },
     "train": {
+        "recipe": "cli.run_recipe",
         "act": "cli.policy_train_act",
         "diffusion": "cli.policy_train_diffusion",
         "vjepa2-action-head": "cli.world_model_train_ac",
