@@ -58,5 +58,9 @@ def test_lean_pipeline_writes_aligned_outputs_and_resumes(tmp_path, monkeypatch)
     assert (output / "window_ids.txt").read_text().splitlines() == [f"task/{i}/0" for i in range(3)]
     assert json.loads((output / "manifest.json").read_text())["pose_index_dir"] is None
     assert json.loads((output / "progress.json").read_text())["status"] == "completed"
+    manifest = json.loads((output / "manifest.json").read_text())
+    assert manifest["observation_frame_offsets"] == [0, 3]
+    assert manifest["max_frame_offset"] == 3
+    assert manifest["frames_include_prediction_horizon"] is True
     assert pipeline.build_vjepa2_ac_index(**args) == output
     np.testing.assert_array_equal(saved, np.load(output / "embeddings.npy"))

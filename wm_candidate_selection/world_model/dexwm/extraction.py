@@ -15,7 +15,6 @@ Output layout (parallel to vjepa2_ac):
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import time
@@ -28,6 +27,7 @@ from numpy.lib.format import open_memmap
 
 from wm_candidate_selection.data.video import extract_frames_opencv
 from wm_candidate_selection.world_model.dexwm.model import DexWMWrapper, load_dexwm
+from wm_candidate_selection.world_model.evaluation_contract import file_sha256 as _file_sha256
 from wm_candidate_selection.world_model.training import git_dirty, git_rev
 
 
@@ -50,14 +50,6 @@ class DexWMExtractionConfig:
     limit_windows: int | None = None
 
 
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
     """Extract DINOv2 embeddings for all windows; return output_dir."""
     import pickle
@@ -73,7 +65,6 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
     # Load windows with custom unpickler for dead module references
     class CustomUnpickler(pickle.Unpickler):
         def find_class(self, module, name):
-            # Historical pickle identifiers are input compatibility, not output branding.
             if module.startswith("wact."):
 
                 class StubWindow:
@@ -169,6 +160,8 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
     started_at = time.perf_counter()
     n_done = len(done_ids)
     ids_written: set[str] = set(done_ids)
+    # Frame offsets from t0 actually encoded, collected during extraction.
+    observed_frame_offsets: set[int] = set()
 
     ids_fh = ids_path.open(ids_mode, encoding="utf-8")
     prog_fh = progress_path.open(progress_mode, encoding="utf-8")
@@ -183,7 +176,9 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
                 return
             frames_list = []
             for w in batch_windows:
-                frames = _load_last_obs_frame(w, image_size=config.image_size)
+                frames = _load_last_obs_frame(
+                    w, image_size=config.image_size, offsets_seen=observed_frame_offsets
+                )
                 frames_list.append(frames)
 
             import torch
@@ -250,6 +245,15 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
         "windows_per_sec": float(N / max(elapsed_total, 1e-6)),
         "output_dir": str(output_dir),
         "image_size": config.image_size,
+        # Which frame of the window is actually encoded, as an offset from t0, observed
+        # during extraction rather than assumed. DexWM encodes the LAST observation frame
+        # (t0 + window.obs_len - 1), which is aligned with current_state; V-JEPA2 encodes
+        # t0. Recording it makes the cross-model observation offset visible in provenance
+        # instead of only in the code.
+        "observation_frame_offsets": sorted(observed_frame_offsets),
+        "max_frame_offset": (max(observed_frame_offsets) if observed_frame_offsets else None),
+        "frames_include_prediction_horizon": False,
+        "frame_selection": "last_obs",
         "dino_dim": D,
         "embedding_dim": D,
         "windows_pkl": str(config.windows_pkl),
@@ -273,8 +277,8 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
     }
     manifest_path.write_text(json.dumps(manifest, indent=2))
     print(
-        f"[dexwm extract] done - {N} windows in {elapsed_total:.1f}s "
-        f"({manifest['windows_per_sec']:.1f} win/s)"
+        '[dexwm extract] done - '
+        f"{N} windows in {elapsed_total:.1f}s  ({manifest['windows_per_sec']:.1f} win/s)"
     )
     return output_dir
 
@@ -317,7 +321,9 @@ def _window_id(window: Any, row_idx: int) -> str:
     return f"w{row_idx}"
 
 
-def _load_last_obs_frame(window: Any, *, image_size: int) -> np.ndarray:
+def _load_last_obs_frame(
+    window: Any, *, image_size: int, offsets_seen: set[int] | None = None
+) -> np.ndarray:
     """Load the last observation frame from a window object as (H, W, 3) uint8."""
     video_path = (
         _window_field(window, "mp4_path", None)
@@ -328,6 +334,8 @@ def _load_last_obs_frame(window: Any, *, image_size: int) -> np.ndarray:
     t_start = int(_window_field(window, "t0", _window_field(window, "t_start", 0)))
     # Use last frame of observation window
     frame_idx = t_start + obs_len - 1
+    if offsets_seen is not None:
+        offsets_seen.add(int(obs_len) - 1)
 
     try:
         frames = extract_frames_opencv(
