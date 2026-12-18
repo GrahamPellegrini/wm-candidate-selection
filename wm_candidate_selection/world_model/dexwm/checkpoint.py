@@ -1,10 +1,8 @@
 """Runtime helpers for benchmark-trained upstream DexWM checkpoints.
 
-The benchmark DexWM checkpoints are full facebookresearch/dexwm ``DexWM``
-models.  They are not compatible with the legacy ``DexWMWrapper``/``CDiT``
-shim in this repository.  This module loads the actual upstream class and
-validates the checkpoint/extraction contract before any benchmark code can
-claim a DexWM result.
+The benchmark checkpoints contain full facebookresearch/dexwm models.
+These helpers read architecture metadata and validate the saved payload before
+the native runtime loads the separately acquired upstream class.
 """
 
 from __future__ import annotations

@@ -87,3 +87,33 @@ def test_forward_formats_and_relative_time_contract():
         runtime.forward_from_emb(tokens, np.zeros((1, 8, 18)), rel_t[0])
     with pytest.raises(ValueError, match="88,3"):
         runtime.forward_from_emb(tokens, np.zeros((1, 8, 18)), rel_t, action_diff=False)
+
+
+def test_image_normalization_and_layout():
+    runtime = _runtime()
+    runtime.model.encode_image = lambda frames: frames
+    image = np.full((1, 1, 2, 2, 3), 255, dtype=np.uint8)
+    expected = (np.ones(3) - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
+    result = runtime.encode_frames(image)
+    assert tuple(result.shape) == (1, 1, 3, 2, 2)
+    np.testing.assert_allclose(result[0, 0, :, 0, 0], expected, rtol=1e-6)
+    with pytest.raises(ValueError, match="frames shape"):
+        runtime.encode_frames(image[0])
+
+
+def test_sparse_attention_preserves_eval_mask():
+    from functools import partial
+
+    from wm_candidate_selection.world_model.dexwm.upstream_runtime import _make_sparse_sdpa_flex
+
+    def mask(batch, head, q, k, *, num_tokens, spatial):
+        return k >= num_tokens if spatial else k < num_tokens
+
+    q = torch.arange(8, dtype=torch.float32).reshape(1, 1, 4, 2)
+    for spatial in [False, True]:
+        block = SimpleNamespace(mask_mod=partial(mask, num_tokens=2, spatial=spatial))
+        actual = _make_sparse_sdpa_flex()(q, q, q, block_mask=block)
+        subset = q[:, :, 2:] if spatial else q[:, :, :2]
+        expected = torch.nn.functional.scaled_dot_product_attention(q[:, :, 2:], subset, subset)
+        torch.testing.assert_close(actual[:, :, 2:], expected)
+        assert torch.count_nonzero(actual[:, :, :2]) == 0

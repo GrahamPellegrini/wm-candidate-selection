@@ -44,3 +44,11 @@ Zero-motion and constant-velocity reference functions, pooled-seed summaries and
 their regression tests are selected from the author's original revision
 `7b819be608d237630adfb0ab841489563a51338b`. Historical result text and the
 one-off report generator are excluded.
+
+## DexWM adapter provenance
+
+Checkpoint loading, native action scoring, support retrieval and sparse attention
+adaptation originate in the author's source revision `8496263`. Training-only
+support separation follows the approved fixes in `1b0cb7a298b0dade08e6b3dfcfcaec64edfef0ae`.
+The external DexWM implementation, backbone and weights remain separately acquired
+under their own terms. No upstream source or model assets are vendored here.
