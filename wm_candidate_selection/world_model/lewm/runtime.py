@@ -12,6 +12,11 @@ import h5py
 import numpy as np
 import torch
 
+from wm_candidate_selection.policy.guard.planner import (
+    PlannerSearchConfig,
+    cem_planner_action_chunks,
+)
+
 IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(1, 1, 3, 1, 1)
 IMAGENET_STD = torch.tensor([0.229, 0.224, 0.225], dtype=torch.float32).view(1, 1, 3, 1, 1)
 
@@ -423,3 +428,158 @@ def score_history_only_candidates(
         "policy_dev": policy_deviation,
         "terminal_latents": terminal,
     }
+
+
+def score_export_window_candidates(
+    runtime: LewmPilotRuntime,
+    *,
+    task: str,
+    episode_id: str,
+    t0: int,
+    obs_len: int,
+    pred_len: int,
+    candidate_chunks: Sequence[np.ndarray],
+    rollout_prefix_steps: int = 1,
+    rollout_discount: float = 0.75,
+) -> np.ndarray:
+    row = align_window_to_export(
+        runtime,
+        task=str(task),
+        episode_id=str(episode_id),
+        t0=int(t0),
+        obs_len=int(obs_len),
+        pred_len=int(pred_len),
+    )
+    if row is None:
+        raise ValueError(
+            f"Window {task}/{episode_id}/{t0} is not covered by the current LeWM export"
+        )
+    rel_start = int(t0) - row.source_frame_start
+    history_start = row.offset + rel_start
+    history_end = history_start + int(obs_len)
+    goal_index = history_start + int(obs_len) + int(pred_len) - 1
+
+    history_pixels = np.asarray(runtime.h5file["pixels"][history_start:history_end])
+    history_actions = np.asarray(
+        runtime.h5file["action"][history_start:history_end], dtype=np.float32
+    )
+    goal_pixels = np.asarray(runtime.h5file["pixels"][goal_index : goal_index + 1])
+
+    # Build tensors on CPU (cheap arithmetic), then move to the model device in one shot.
+    device = runtime.device
+    info_dict = {
+        # LeWM get_cost expects a singleton sample axis before the time axis.
+        "pixels": _normalize_pixels(history_pixels).unsqueeze(1).to(device),
+        "goal": _normalize_pixels(goal_pixels).unsqueeze(1).to(device),
+        "action": _normalize_actions(history_actions, runtime.action_mean, runtime.action_std)
+        .unsqueeze(1)
+        .to(device),
+    }
+    candidates = np.stack(
+        [np.asarray(chunk, dtype=np.float32) for chunk in candidate_chunks], axis=0
+    )
+    candidates_t = (
+        ((torch.from_numpy(candidates).float() - runtime.action_mean) / runtime.action_std)
+        .unsqueeze(0)
+        .to(device)
+    )
+    with torch.no_grad():
+        cost = runtime.model.get_cost(info_dict, candidates_t)
+        rollout_cost = cost.detach().cpu().numpy().reshape(-1).astype(np.float32, copy=False)
+        prefix_steps = max(1, min(int(rollout_prefix_steps), int(pred_len)))
+        if prefix_steps > 1:
+            total_weight = 1.0
+            step_weight = 1.0
+            accum = rollout_cost.astype(np.float32, copy=True)
+            for step in range(1, prefix_steps):
+                step_weight *= float(rollout_discount)
+                total_weight += step_weight
+                keep_len = max(1, int(pred_len - step))
+                prefix_chunks = candidates.copy()
+                if keep_len < int(pred_len):
+                    tail_value = prefix_chunks[:, keep_len - 1 : keep_len, :]
+                    prefix_chunks[:, keep_len:, :] = tail_value
+                prefix_t = (
+                    (
+                        (torch.from_numpy(prefix_chunks).float() - runtime.action_mean)
+                        / runtime.action_std
+                    )
+                    .unsqueeze(0)
+                    .to(device)
+                )
+                prefix_cost = runtime.model.get_cost(info_dict, prefix_t)
+                accum += step_weight * prefix_cost.detach().cpu().numpy().reshape(-1).astype(
+                    np.float32, copy=False
+                )
+            rollout_cost = (accum / max(total_weight, 1e-6)).astype(np.float32, copy=False)
+    return rollout_cost
+
+
+def plan_export_window_candidates(
+    runtime: LewmPilotRuntime,
+    *,
+    task: str,
+    episode_id: str,
+    t0: int,
+    obs_len: int,
+    pred_len: int,
+    base_chunk: np.ndarray,
+    planner_config: PlannerSearchConfig,
+    anchor_chunks: np.ndarray | None = None,
+    window_id: str | None = None,
+    deviation_penalty_weight: float = 0.0,
+    support_consensus_chunk: np.ndarray | None = None,
+    support_penalty_weight: float = 0.0,
+    rollout_prefix_steps: int = 1,
+    rollout_discount: float = 0.75,
+) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    base_chunk_arr = np.asarray(base_chunk, dtype=np.float32)
+    support_chunk_arr = (
+        None
+        if support_consensus_chunk is None
+        else np.asarray(support_consensus_chunk, dtype=np.float32)
+    )
+
+    def _score_batch(chunks: np.ndarray) -> np.ndarray:
+        costs = score_export_window_candidates(
+            runtime,
+            task=task,
+            episode_id=episode_id,
+            t0=t0,
+            obs_len=obs_len,
+            pred_len=pred_len,
+            candidate_chunks=[np.asarray(chunk, dtype=np.float32) for chunk in chunks],
+            rollout_prefix_steps=rollout_prefix_steps,
+            rollout_discount=rollout_discount,
+        )
+        adjusted = np.asarray(costs, dtype=np.float32).reshape(-1)
+        if float(deviation_penalty_weight) > 0.0:
+            diffs = np.asarray(chunks, dtype=np.float32) - base_chunk_arr.reshape(
+                1, *base_chunk_arr.shape
+            )
+            penalties = np.mean(np.square(diffs), axis=(1, 2)).astype(np.float32, copy=False)
+            adjusted = adjusted + float(deviation_penalty_weight) * penalties
+        if support_chunk_arr is not None and float(support_penalty_weight) > 0.0:
+            support_diffs = np.asarray(chunks, dtype=np.float32) - support_chunk_arr.reshape(
+                1, *support_chunk_arr.shape
+            )
+            support_penalties = np.mean(np.square(support_diffs), axis=(1, 2)).astype(
+                np.float32, copy=False
+            )
+            adjusted = adjusted + float(support_penalty_weight) * support_penalties
+        return (-adjusted).reshape(-1)
+
+    return cem_planner_action_chunks(
+        base_chunk_arr,
+        config=planner_config,
+        score_batch_fn=_score_batch,
+        anchor_chunks=anchor_chunks,
+        window_id=window_id,
+        lower_bound=np.repeat(
+            runtime.action_min.cpu().numpy(), repeats=int(base_chunk_arr.shape[0]), axis=0
+        ),
+        upper_bound=np.repeat(
+            runtime.action_max.cpu().numpy(), repeats=int(base_chunk_arr.shape[0]), axis=0
+        ),
+        scale_override=float(torch.mean(runtime.action_std).item()),
+    )
