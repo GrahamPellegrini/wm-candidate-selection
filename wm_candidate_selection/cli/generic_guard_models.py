@@ -21,7 +21,9 @@ def _load_policy(args: argparse.Namespace, device: Any) -> Any:
     elif args.policy == "diffusion_transformer":
         from wm_candidate_selection.policy.diffusion.diffusion import load_diffusion_runtime
 
-        runtime, stats = load_diffusion_runtime(ckpt, device=device)
+        runtime, stats = load_diffusion_runtime(
+            ckpt, device=device, candidate_noise_seed=int(args.seed)
+        )
     else:
         raise ValueError(f"Unknown policy family: {args.policy}")
     return (runtime, stats)

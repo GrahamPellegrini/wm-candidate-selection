@@ -44,6 +44,12 @@ def _build_window_stream(
                     stats=stats_device,
                     device=device,
                     num_candidates=int(num_policy_candidates),
+                    **(
+                        {"window_ids": [str(row["window_id"]) for row in batch["meta"]]}
+                        if getattr(runtime, "policy_family", lambda: "")()
+                        == "diffusion_transformer"
+                        else {}
+                    ),
                 )
             else:
                 action_chunks = runtime.predict_action_chunk(
