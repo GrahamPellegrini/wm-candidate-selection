@@ -72,8 +72,17 @@ class PolicyGuardConfig:
     dexwm_bank_dir: str | None = None
     # candidate_source="diffusion_frozen": load pre-computed DP B1 candidates from this run dir
     diffusion_candidates_run_dir: str | None = None
-    # candidate_source="policy_frozen": load a five-candidate policy-only pool.
+    # candidate_source="policy_frozen": load a frozen policy-only pool of any size K.
     frozen_policy_candidates_run_dir: str | None = None
+    # Pin the frozen pool size. Required for frozen candidate sources so a run configured
+    # for K=8 cannot silently consume a K=5 pool.
+    expected_candidate_count: int | None = None
+    # Thesis B3 excludes the original policy candidate by default.
+    b3_eligibility: str | None = "exclude_policy_baseline"
+    # Support policy. Fail closed rather than silently scoring against the evaluation split.
+    require_training_only_support: bool = False
+    allow_transductive_support: bool = False
+    allow_missing_latents: bool = False
 
 
 @dataclass(frozen=True)
