@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -109,3 +110,77 @@ def _remap_existing_path(path: Path, remaps: list[tuple[str, str]]) -> Path:
             if candidate.exists():
                 return candidate
     return path
+
+
+ACTION_KEYS = ("transforms/leftHand", "transforms/rightHand")
+
+METRIC_AVERAGE_KEYS = (
+    "current_goal_l2",
+    "act_goal_l2",
+    "selected_goal_l2",
+    "act_progress",
+    "selected_progress",
+    "act_support_penalty",
+    "selected_support_penalty",
+    "act_action_ood",
+    "selected_action_ood",
+    "act_policy_deviation",
+    "selected_policy_deviation",
+    "act_transition_uncertainty",
+    "selected_transition_uncertainty",
+    "act_score",
+    "selected_score",
+    "act_immediate_loss_total",
+    "selected_immediate_loss_total",
+    "act_immediate_translation_l2",
+    "selected_immediate_translation_l2",
+    "act_immediate_endpoint_translation_l2",
+    "selected_immediate_endpoint_translation_l2",
+    "act_immediate_rotation_deg_mean",
+    "selected_immediate_rotation_deg_mean",
+    "act_selected_source_count",
+    "selected_candidate_count",
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Fast causal training-action prior evaluator for frozen DP candidates."
+    )
+    parser.add_argument("--candidates-jsonl", type=Path, required=True)
+    parser.add_argument("--windows-pkl", type=Path, required=True)
+    parser.add_argument("--action-stats", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--branch", choices=["b2", "b3"], required=True)
+    parser.add_argument(
+        "--b3-eligibility",
+        choices=["all_candidates", "exclude_policy_baseline"],
+        default="all_candidates",
+        help="B3 eligibility; all_candidates matches the source selection contract",
+    )
+    parser.add_argument("--expected-candidate-sha256", type=str, default=None)
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help=(
+            "Recorded in the manifest as seed_resolved. Scoring here is deterministic given "
+            "the frozen candidate pool, so this documents provenance rather than controlling "
+            "any sampling."
+        ),
+    )
+    parser.add_argument("--obs-len", type=int, default=16)
+    parser.add_argument("--pred-len", type=int, default=16)
+    parser.add_argument("--support-weight", type=float, default=0.0)
+    parser.add_argument("--action-ood-weight", type=float, default=1.0)
+    parser.add_argument("--policy-deviation-weight", type=float, default=0.0)
+    parser.add_argument("--support-overlap-count", type=int, default=0)
+    parser.add_argument("--progress-every", type=int, default=250)
+    parser.add_argument("--timestamp", type=str, default=None)
+    parser.add_argument(
+        "--path-remap",
+        action="append",
+        default=[],
+        help="Remap archived absolute dataset paths as OLD=NEW, e.g. /archived=/datasets",
+    )
+    return parser.parse_args()
