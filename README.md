@@ -110,6 +110,11 @@ variable is unset or empty; configured missing files, bad hashes, incomplete
 windows, or differing candidate-0 chunks fail. Expected means and 95% intervals
 are the printed values in Table 6.1, `tab:branch1_baseline`, from the corrected
 thesis. Each comparison prints its unrounded value and absolute difference.
+Means must match after rounding to the table's printed precision. Interval
+endpoints allow an absolute difference of 0.05 in table units (metres or degrees),
+as approved for the known bootstrap-RNG difference: the DP rotation upper bound
+replays as 40.396584682524 degrees versus the printed 40.42 degrees. This interval
+tolerance does not relax the mean checks.
 Translation is the historical RMS-per-axis convention; rotation is degrees.
 All windows across seeds 42/43/44 contribute to the mean. Intervals use 2,000
 draws resampling seeds, then episodes within each sampled seed, with random seed

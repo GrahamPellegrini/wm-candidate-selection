@@ -94,6 +94,11 @@ def test_table_6_1_frozen_b1():
             ):
                 print(f"{policy} metric={metric} {label}: value={actual:.15g} "
                       f"expected={target} abs_difference={abs(actual - target):.15g}")
-                if round(actual, digits) != target:
+                # Means must match the printed precision. The thesis bootstrap
+                # has a known RNG-stream endpoint difference; the lead approved
+                # 0.05 in table units (metres or degrees) for intervals only.
+                matches = (round(actual, digits) == target if label == "mean"
+                           else abs(actual - target) <= 0.05)
+                if not matches:
                     mismatches.append(f"{policy} metric={metric} {label}: {actual} != {target}")
     assert not mismatches, "\n".join(mismatches)
