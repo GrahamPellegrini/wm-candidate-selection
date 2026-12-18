@@ -50,7 +50,7 @@ def resolve_branch_eligibility(
     branch: str,
     k: int,
     *,
-    b3_eligibility: str = "exclude_policy_baseline",
+    b3_eligibility: str = "all_candidates",
 ) -> tuple[int, ...]:
     """Canonical eligible candidate indices for a branch at pool size K.
 
