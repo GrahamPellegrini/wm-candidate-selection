@@ -1,9 +1,12 @@
 """Shared artifact identity and support/evaluation separation contracts."""
+
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
+
+TRAINING_SUPPORT_ROLES = frozenset({"training_only", "training_split"})
 
 
 def file_sha256(path: Path) -> str:
@@ -65,9 +68,7 @@ def resolve_branch_eligibility(
         return (0,)
     if branch_name == "b3" and b3_eligibility == "exclude_policy_baseline":
         if int(k) < 2:
-            raise ValueError(
-                f"b3_eligibility='exclude_policy_baseline' needs k>=2, got {k}"
-            )
+            raise ValueError(f"b3_eligibility='exclude_policy_baseline' needs k>=2, got {k}")
         return tuple(range(1, int(k)))
     return tuple(range(int(k)))
 
@@ -106,4 +107,3 @@ def resolve_candidate_pool_k(
     if resolved is None or seen == 0:
         raise ValueError(f"{source} contains no rows")
     return int(resolved)
-
