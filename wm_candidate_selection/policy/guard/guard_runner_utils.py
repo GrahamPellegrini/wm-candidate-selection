@@ -35,7 +35,7 @@ def apply_selection_mode(
     uncertainty = score_data.get("uncertainty_penalty", np.zeros(len(candidates), dtype=np.float32))
     order = np.argsort(-scores)
     eligible = (
-        tuple(range(1 if mode == "world_model_only" else 0, len(candidates)))
+        tuple(range(len(candidates)))
         if config.eligible_candidate_indices is None
         else tuple(int(index) for index in config.eligible_candidate_indices)
     )
@@ -56,8 +56,6 @@ def apply_selection_mode(
         return 0, "policy_only"
 
     if mode == "world_model_only":
-        if 0 in eligible_set:
-            raise ValueError("world_model_only excludes baseline candidate index 0")
         return eligible_order[0], "world_model_only_best_eligible"
 
     if mode == "best_score":
@@ -104,7 +102,7 @@ def build_decision_line(
 ) -> dict[str, Any]:
     candidates = ctx.candidates
     eligible_indices = (
-        list(range(1 if config.selection_mode == "world_model_only" else 0, len(candidates)))
+        list(range(len(candidates)))
         if config.eligible_candidate_indices is None
         else [int(index) for index in config.eligible_candidate_indices]
     )

@@ -32,8 +32,7 @@ def require_lerobot_runtime() -> dict[str, Any]:
         from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
     except Exception as exc:
         raise RuntimeError(
-            "Official LeRobot policy runtime is unavailable. Rebuild the Docker image after the "
-            "Install the policy extra with a compatible LeRobot runtime."
+            "Install the policy extra with a compatible LeRobot runtime to use official policies."
         ) from exc
     return {
         "FeatureType": FeatureType,

@@ -15,6 +15,7 @@ from wm_candidate_selection.policy.guard.guard_runner import run_guard
 from wm_candidate_selection.policy.guard.guard_runner_config import GuardRunConfig, WindowContext
 from wm_candidate_selection.policy.guard.guard_runner_utils import (
     apply_selection_mode,
+    build_decision_line,
     compute_window_metrics,
 )
 from wm_candidate_selection.policy.shared.constants import (
@@ -216,17 +217,38 @@ def test_all_retained_policy_modules_import():
         importlib.import_module(module)
 
 
-def test_b3_defaults_to_nonbaseline_and_rejects_baseline_authority():
-    pool = [("act", None, np.zeros((3, 9)))] * 4
-    args = {"candidates": pool, "scores": np.array([99, 2, 1, 3]), "score_data": {}}
-    selected, _ = apply_selection_mode(
-        **args, config=GuardRunConfig(selection_mode="world_model_only")
+@pytest.mark.parametrize(
+    "scores, eligible, expected",
+    [
+        ([99, 2, 1, 3], None, 0),
+        ([1, 2, 3, 99], None, 3),
+        ([99, 2, 1, 3], (0, 1), 0),
+        ([99, 2, 1, 3], (1, 2, 3), 3),
+        ([99], None, 0),
+    ],
+)
+def test_b3_preserves_source_eligibility(scores, eligible, expected):
+    # Source 8496263 includes candidate 0 by default; exclusion must be explicit.
+    pool = [("act", None, np.zeros((3, 9)))] * len(scores)
+    config = GuardRunConfig(
+        selection_mode="world_model_only", eligible_candidate_indices=eligible
     )
-    assert selected == 3
-    with pytest.raises(ValueError, match="excludes baseline"):
-        apply_selection_mode(
-            **args,
-            config=GuardRunConfig(
-                selection_mode="world_model_only", eligible_candidate_indices=(0, 1)
-            ),
-        )
+    scores = np.asarray(scores)
+    selected, reason = apply_selection_mode(
+        candidates=pool, scores=scores, score_data={}, config=config
+    )
+    assert (selected, reason) == (expected, "world_model_only_best_eligible")
+    row = build_decision_line(
+        ctx=WindowContext("task/episode/0", {}, pool, None),
+        selected_idx=selected,
+        override_reason=reason,
+        scores=scores,
+        score_data={},
+        base_metrics={},
+        selected_metrics={},
+        config=config,
+    )
+    assert row["selected_candidate_index"] == expected
+    assert [item["candidate_index"] for item in row["candidate_decompositions"]] == (
+        list(range(len(pool))) if eligible is None else list(eligible)
+    )
