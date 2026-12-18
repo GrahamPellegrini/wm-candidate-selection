@@ -1,1 +1,1 @@
-"""Reserved world_model vjepa2_ac package for the staged code port."""
+"""V-JEPA2 + action head and lookahead scoring."""
