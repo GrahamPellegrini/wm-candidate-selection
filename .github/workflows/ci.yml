@@ -20,6 +20,7 @@ jobs:
       - run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - run: ruff check .
       - run: python -m pytest
+      - run: bash scripts/smoke.sh
       - run: python -m build
       - name: Check installed wheel outside the source tree
         shell: bash

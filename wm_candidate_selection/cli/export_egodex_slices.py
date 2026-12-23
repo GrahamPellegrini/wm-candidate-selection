@@ -1,9 +1,12 @@
+"""Export egodex slices: command arguments and benchmark operation."""
+
 from __future__ import annotations
 
 import argparse
 import re
 from pathlib import Path
 
+from wm_candidate_selection.cli.common import ArgumentParser
 from wm_candidate_selection.data.export import export_window_slices
 
 _WINDOW_STEM_RE = re.compile("windows_obs(?P<obs>\\d+)_pred(?P<pred>\\d+)_s(?P<stride>\\d+)$")
@@ -31,7 +34,7 @@ def _infer_lengths(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Export bounded EgoDex windows with bimanual per-step actions"
     )
     parser.add_argument(

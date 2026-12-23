@@ -1,3 +1,5 @@
+"""Train ACT on indexed EgoDex wrist-action windows."""
+
 from __future__ import annotations
 
 import argparse

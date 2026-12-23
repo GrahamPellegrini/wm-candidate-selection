@@ -49,3 +49,14 @@ def test_model_training_dispatch(command, module, function, monkeypatch, tmp_pat
     assert seen[0]["device"] == "cpu"
     assert seen[0]["windows_pkl"] == tmp_path / "index.pkl"
     assert seen[0]["output_root"] == tmp_path
+
+
+def test_action_head_legacy_and_hyphen_flags_match(monkeypatch):
+    from wm_candidate_selection.cli.world_model_train_ac import parse_args
+
+    monkeypatch.setattr("sys.argv", ["train", "--split-name", "test", "--max-pairs", "7"])
+    public = vars(parse_args())
+    monkeypatch.setattr("sys.argv", ["train", "--split_name", "test", "--max_pairs", "7"])
+    assert vars(parse_args()) == public
+    assert public["split_name"] == "test"
+    assert public["max_pairs"] == 7

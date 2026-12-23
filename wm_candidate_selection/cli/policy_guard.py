@@ -1,3 +1,5 @@
+"""Score and select frozen policy candidates with V-JEPA2."""
+
 from __future__ import annotations
 
 import argparse

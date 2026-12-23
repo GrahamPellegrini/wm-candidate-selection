@@ -14,7 +14,7 @@ def test_cli_imports_do_not_depend_on_source_tree_namespaces():
         "cli",
         "convergence",
         "ope",
-        "wact",
+        "wact",  # Legacy package prefix must not be imported by public handlers.
     }
     for path in Path("wm_candidate_selection/cli").glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):

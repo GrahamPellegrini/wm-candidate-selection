@@ -12,6 +12,7 @@ from typing import Any
 import h5py
 import numpy as np
 
+from wm_candidate_selection.cli.common import ArgumentParser
 from wm_candidate_selection.cli.lewm_export_helpers import (
     _build_shard_plan,
     _episode_filter,
@@ -175,7 +176,7 @@ def _assemble_virtual_export(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Export bounded contiguous EgoDex episodes for a LeWM pilot"
     )
     parser.add_argument("--split_name", type=str, default="train_part1")

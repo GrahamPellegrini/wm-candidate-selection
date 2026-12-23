@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "Please cite the accompanying thesis when using this software."
+title: "World-model candidate selection"
+type: software
+authors:
+  - family-names: Pellegrini
+    given-names: Graham
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/GrahamPellegrini/wm-candidate-selection"
+url: "https://grahampellegrini.github.io/online-dossier/masters/"
+preferred-citation:
+  type: thesis
+  title: "Learning to Select Actions for Complex Hand Tasks: A Comparative Study of Visuomotor Policies and Latent World Models"
+  authors:
+    - family-names: Pellegrini
+      given-names: Graham
+  institution:
+    name: University of Malta
+  year: 2026
+  url: "https://grahampellegrini.github.io/online-dossier/masters/"
