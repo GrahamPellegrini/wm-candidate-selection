@@ -1,3 +1,5 @@
+"""Score policy candidates with the LeWM rollout adapter."""
+
 from __future__ import annotations
 
 import argparse

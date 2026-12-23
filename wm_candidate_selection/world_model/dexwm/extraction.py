@@ -62,7 +62,7 @@ def run_dexwm_extraction(config: DexWMExtractionConfig) -> Path:
     progress_path = output_dir / "progress.jsonl"
     manifest_path = output_dir / "manifest.json"
 
-    # Load windows with custom unpickler for dead module references
+    # Read trusted windows with compatibility for legacy module prefixes.
     class CustomUnpickler(pickle.Unpickler):
         def find_class(self, module, name):
             if module.startswith("wact."):

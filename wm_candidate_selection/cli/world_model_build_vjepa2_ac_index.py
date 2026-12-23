@@ -1,14 +1,17 @@
+"""Extract V-JEPA2 embeddings for an explicit window index."""
+
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+from wm_candidate_selection.cli.common import ArgumentParser
 from wm_candidate_selection.utils.paths import BenchmarkPaths
 from wm_candidate_selection.world_model.vjepa2_ac.pipeline import build_vjepa2_ac_index
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Build V-JEPA2-AC feature index from semantic or lean window conditioning"
     )
     parser.add_argument("--split_name", type=str, default="train_part1")

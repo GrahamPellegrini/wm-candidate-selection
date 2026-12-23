@@ -173,7 +173,7 @@ def load_windows_map(windows_pkl: Path) -> dict[str, WindowRef]:
         def load_module(self, fullname):
             if fullname in sys.modules:
                 return sys.modules[fullname]
-            # Create stub module for dead 'wact' references
+            # Create a compatibility module for a legacy pickle prefix.
             import types
 
             stub = types.ModuleType(fullname)
