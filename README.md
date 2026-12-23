@@ -95,8 +95,8 @@ and action-degradation control (internal package `pointworld`).
 [DexWM setup/weights](https://github.com/facebookresearch/dexwm) are external.
 [LeWM](https://github.com/lucas-maes/le-wm) installation commits are pinned in
 [config/models.yaml](config/models.yaml); LeRobot is version pinned.
-V-JEPA2 retains `main`, and its loader does not enforce `hub_ref`: changing that
-field alone does not pin executed code. No verified backbone weight hashes or
+V-JEPA2 enforces an immutable installation revision for encoder/preprocessor
+code; see the installation note below. No trusted historical backbone weight hashes or
 thesis-trained checkpoints are released. Native DexWM training requires the attributed patch shipped in
 `patches/dexwm/`; run `bash scripts/setup_dexwm.sh NEW_DIRECTORY` to clone the
 pinned upstream base, apply it and check all required training markers.
@@ -140,3 +140,23 @@ or promises for other hardware. Feature/cache disk sizes were not recorded here.
 Machine-readable citation: [CITATION.cff](CITATION.cff).
 Questions and contributions: [GitHub Issues](https://github.com/GrahamPellegrini/wm-candidate-selection/issues)
 and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### V-JEPA2 installation revision
+
+Both the encoder and preprocessor load Hub code at
+`204698b45b3712590f06245fbfba32d3be539812`. This is an installation pin selected
+for publication, **not** the thesis revision: historical extraction manifests
+and the retained model registry record only `main`. PyTorch Hub expresses the
+pin as `facebookresearch/vjepa2:COMMIT`. Mutable revisions are rejected.
+Successful extraction metadata records the loaded commit and the SHA-256 of
+cached `vitl.pt` / `vitg.pt` when present. No trusted historical weight hash was
+found; an optional registry `weight_sha256` enforces a supplied expected hash,
+including rejecting a corrupt cache before model loading. Stub results report
+no loaded revision.
+
+This upstream commit sets its weight download base to `http://localhost:8300`
+in `src/hub/backbones.py`. Native execution therefore requires the separately
+acquired official weights already in the PyTorch Hub checkpoint cache (or an
+upstream-compatible local weight server). The mocked CPU tests check revision
+forwarding and hash enforcement; they do not validate native downloads or
+establish historical numerical equivalence.

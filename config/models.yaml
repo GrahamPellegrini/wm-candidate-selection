@@ -13,8 +13,9 @@ models:
       with author tooling.
     loader: torch_hub
     hub_repo: facebookresearch/vjepa2
+    weight_filename: vitl.pt
     hub_entrypoint: vjepa2_vit_large
-    hub_ref: main
+    hub_ref: 204698b45b3712590f06245fbfba32d3be539812
 
   - id: facebook/v-jepa2-vit-giant
     provider: Meta AI
@@ -29,11 +30,13 @@ models:
       Not the default path for this repository at the moment.
     loader: torch_hub
     hub_repo: facebookresearch/vjepa2
+    weight_filename: vitg.pt
     hub_entrypoint: vjepa2_vit_giant
-    hub_ref: main
+    hub_ref: 204698b45b3712590f06245fbfba32d3be539812
 
-# Weight paths and immutable hub revisions must be supplied before model execution.
-# Retained source used hub_ref=main; this is metadata, not a reproducible model pin.
+# Installation pin, NOT a historical thesis revision: run manifests only record main.
+# No trusted weight digests were preserved; set weight_sha256 when independently available.
+# Runtime records cached weight SHA-256 and checks any configured expected digest.
 
 # Installation pins selected for this port, not inferred historical run revisions.
 lewm_training_upstreams:

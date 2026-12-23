@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -25,6 +27,7 @@ class Vjepa2RuntimeInfo:
     torch_home: str | None
     embed_dim: int
     stub_mode: bool
+    weight_sha256: str | None = None
 
 
 class Vjepa2Encoder:
@@ -56,7 +59,7 @@ class Vjepa2Encoder:
                 loader=self._entry.loader,
                 hub_repo=self._entry.hub_repo,
                 hub_entrypoint=self._entry.hub_entrypoint,
-                hub_ref=self._entry.hub_ref,
+                hub_ref=None,
                 torch_home=torch_home,
                 embed_dim=int(self._requested_embed_dim),
                 stub_mode=True,
@@ -70,9 +73,14 @@ class Vjepa2Encoder:
                 f"Model '{self._entry.id}' requires hub_repo and hub_entrypoint in registry"
             )
 
+        if not re.fullmatch(r"[0-9a-f]{40}", self._entry.hub_ref or ""):
+            raise ValueError("hub_ref must be a full immutable 40-character commit SHA")
+        # PyTorch Hub uses owner/repo:commit (not Git's owner/repo@commit).
+        repo_revision = f"{self._entry.hub_repo}:{self._entry.hub_ref}"
+        self._weight_digest(required=False)  # Reject a corrupt cache before loading weights.
         try:
             self._model = torch.hub.load(
-                repo_or_dir=self._entry.hub_repo,
+                repo_or_dir=repo_revision,
                 model=self._entry.hub_entrypoint,
                 source="github",
                 trust_repo=True,
@@ -84,7 +92,7 @@ class Vjepa2Encoder:
             if self._entry.hub_repo == "facebookresearch/vjepa2":
                 crop_size = 384 if "384" in str(self._entry.hub_entrypoint) else 256
                 self._preprocessor = torch.hub.load(
-                    repo_or_dir=self._entry.hub_repo,
+                    repo_or_dir=repo_revision,
                     model="vjepa2_preprocessor",
                     source="github",
                     trust_repo=True,
@@ -106,7 +114,10 @@ class Vjepa2Encoder:
                 torch_home=torch_home,
                 embed_dim=int(embed_dim),
                 stub_mode=False,
+                weight_sha256=self._weight_digest(required=True),
             )
+        except ValueError:
+            raise
         except Exception as exc:
             if not self._allow_stub:
                 raise RuntimeError(
@@ -118,11 +129,35 @@ class Vjepa2Encoder:
                 loader=self._entry.loader,
                 hub_repo=self._entry.hub_repo,
                 hub_entrypoint=self._entry.hub_entrypoint,
-                hub_ref=self._entry.hub_ref,
+                hub_ref=None,
                 torch_home=torch_home,
                 embed_dim=int(self._requested_embed_dim),
                 stub_mode=True,
             )
+
+    def _weight_digest(self, *, required: bool) -> str | None:
+        """Fingerprint Hub's cached weight bytes; enforce a supplied SHA-256."""
+        expected = self._entry.weight_sha256
+        filename = self._entry.weight_filename
+        if not filename:
+            if expected:
+                raise ValueError("weight_sha256 requires weight_filename")
+            return None
+        if Path(filename).name != filename:
+            raise ValueError("weight_filename must be a cache basename")
+        path = Path(torch.hub.get_dir()) / "checkpoints" / filename
+        if not path.is_file():
+            if required and expected:
+                raise ValueError("Configured weight SHA-256 cannot be verified: missing cache file")
+            return None
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+        actual = digest.hexdigest()
+        if expected and actual != expected:
+            raise ValueError(f"V-JEPA2 weight SHA-256 mismatch: {filename}")
+        return actual
 
     def _infer_embed_dim(self, model: Any) -> int:
         for attr in ("embed_dim", "embedding_dim", "output_dim", "feature_dim"):

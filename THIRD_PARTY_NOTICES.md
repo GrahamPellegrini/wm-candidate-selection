@@ -7,11 +7,22 @@ distributed below; no full upstream repository, pretrained weights or dataset is
 does not relicense upstream code or assets. Installed dependencies retain their
 own licences; optional extras are dependency groups, not model installers.
 
+## V-JEPA2 publication installation pin
+
+Both Hub calls use facebookresearch/vjepa2 commit
+`204698b45b3712590f06245fbfba32d3be539812`, selected from upstream for installation.
+The historical thesis code revision is unknown: retained manifests and registry
+record only `main`. No trusted historical weight SHA-256 was preserved; cached
+weight hashes are recorded at runtime and optional expected hashes are enforced.
+This is not a claim that the pinned installation reproduces thesis training.
+V-JEPA2 upstream code retains its MIT license; model assets retain their separate
+noncommercial terms. This repository distributes neither code nor weights from it.
+
 | External component | Source and licence | Version or revision |
 |---|---|---|
 | EgoDex | [Official data and terms](https://github.com/apple-aiml-research/ml-egodex); separate dataset terms | Acquired by user; no archive hashes shipped |
 | ACT runtime | [LeRobot](https://github.com/huggingface/lerobot), Apache-2.0 | 0.4.4 |
-| V-JEPA2 | [Upstream](https://github.com/facebookresearch/vjepa2), MIT code; configured model weights CC-BY-NC-4.0 | `main`, not immutable; loader does not enforce `hub_ref` |
+| V-JEPA2 | [Upstream](https://github.com/facebookresearch/vjepa2), MIT code; configured model weights CC-BY-NC-4.0 | `204698b45b3712590f06245fbfba32d3be539812` (installation pin, not thesis revision) |
 | DexWM | [Upstream](https://github.com/facebookresearch/dexwm), CC-BY-NC-4.0 code and weights | `74ccc30a3f390d49445b63ec6f7469805d5bd954`; attributed patch below |
 | SMPL-X | [Upstream terms](https://smpl-x.is.tue.mpg.de/), separate noncommercial research licence | Separately acquired if required |
 | LeWM | [le-wm](https://github.com/lucas-maes/le-wm), MIT | `8edfeb336732b5f3ce7b8b210d0ba370a09e2cac` |
