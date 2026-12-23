@@ -1,8 +1,10 @@
 # Third-party notices
 
-This scaffold contains original package and repository setup code. It vendors no
-upstream code, weights or datasets. The MIT license covers original code only;
-installed dependencies keep their own licenses.
+This repository contains original code and one attributed DexWM patch, described
+below. It distributes no full upstream source tree, weights or datasets. The MIT
+license covers original code only; the patch and installed dependencies retain
+their own licenses. Statements below about unvendored upstream implementations
+refer to full source trees, with the distributed patch as the stated exception.
 
 Before importing code, record its source, immutable revision, license and required
 notices here. External model revisions and weight locations belong in
