@@ -1,0 +1,368 @@
+diff --git a/datasets/egodex.py b/datasets/egodex.py
+index b194a5b..7f92fd9 100644
+--- a/datasets/egodex.py
++++ b/datasets/egodex.py
+@@ -234,3 +234,3 @@ class EgoDexDataset(Dataset):
+         clip_file = os.path.join(clip_name)
+-        vr = VideoReader(clip_file, num_threads=-1, ctx=cpu(0))
++        vr = VideoReader(clip_file, num_threads=2, ctx=cpu(0))
+         frames = vr
+diff --git a/models/model.py b/models/model.py
+index bc71e2e..e65ab94 100755
+--- a/models/model.py
++++ b/models/model.py
+@@ -467,2 +467,12 @@ class DexWM(nn.Module):
+         """
++        # wact_extracted_dispatch: pre-extracted patch tokens are 4-D
++        # (B, T, num_patches, encoder_dim); raw frames are 5-D. Routing the
++        # extracted path through forward() keeps the DDP and torch.compile
++        # wrappers in the loop — calling forward_from_emb on the unwrapped
++        # module skips DDP gradient synchronization entirely.
++        if x.dim() == 4:
++            return self.forward_from_emb(
++                x, actions=actions, rel_t=rel_t, gt_kps=gt_kps,
++                valid_kp=valid_kp, action_diff=action_diff,
++            )
+         x_emb = self.encode_image(x)
+@@ -524 +534,37 @@ class DexWM(nn.Module):
+         return x_pred_for_emb_loss, x_goal, pred_kps, emb_loss, kp_loss
++
++    def forward_from_emb(self, x_emb, actions=None, rel_t=None, gt_kps=None, valid_kp=None, action_diff=False):
++        """WACT fast path: skip DINOv2 encode_image, accept pre-extracted patch tokens.
++
++        x_emb: (B, T, num_patches, encoder_dim) float32 — from Phase 3 extraction.
++        action_diff: if True, actions are flat (B, T, action_dim) and passed directly
++                     without the curr/next split that prepare_actions normally does.
++                     Use True when training with 18D SE3 wrist actions.
++        All other args identical to forward(). Returns same 5-tuple.
++        """
++        # Project from encoder_dim to hidden_dim if needed (same as forward)
++        x_goal = x_emb.clone()
++        if hasattr(self, 'input_proj'):
++            x_emb = self.input_proj(x_emb)
++        x_emb = x_emb + self.pos_embed[:self.num_context + 1]
++        x_context = x_emb.clone()
++        x_emb_clone = x_emb[:, :-1].clone()
++        x_emb[:, 1:] = x_emb_clone
++
++        c = self.prepare_actions(actions, action_diff)
++        c = torch.cat([torch.zeros_like(c)[:, :1], c], dim=1)
++
++        num_cond = self.num_context
++        for idx, block in enumerate(self.blocks):
++            if self.is_eval or not self.use_gradient_checkpointing or self.use_fsdp:
++                x_emb = block(x_emb, c, num_cond, x_context)
++            else:
++                x_emb = torch.utils.checkpoint.checkpoint(
++                    self.ckpt_wrapper(block), x_emb, c, num_cond, x_context, use_reentrant=False
++                )
++
++        x_pred = self.final_layer(x_emb, c)
++        x_pred_for_emb_loss = self.output_proj(x_pred) if hasattr(self, 'output_proj') else x_pred
++        emb_loss = self.emb_loss_fn(x_pred_for_emb_loss[:, 1:], x_goal[:, 1:])
++        pred_kps, kp_loss = self.forward_kp(x_pred_for_emb_loss, None, gt_kps, valid_kp)
++        return x_pred_for_emb_loss, x_goal, pred_kps, emb_loss, kp_loss
+diff --git a/train_wm.py b/train_wm.py
+index b24212c..af13739 100755
+--- a/train_wm.py
++++ b/train_wm.py
+@@ -10,2 +10,3 @@ import argparse
+ import yaml
++import json
+ import torch
+@@ -14,2 +15,3 @@ import sys
+ import os
++import time
+ from tqdm import tqdm
+@@ -79,2 +81,3 @@ def main(args_temp, args):
+     action_dim = args['model']['action_dim']
++    action_diff = args['model'].get('action_diff', False)
+     depth = args['model']['depth']
+@@ -118,10 +121,42 @@ def main(args_temp, args):
+     if dataset_name=='egodex':
+-        root_folder = args['data']['root_folder']
+-        train_subset = EgoDexDataset(root_folder=root_folder, max_context_len=max_context_len, num_context=num_context, patch_size=patch_size,
+-                                    backbone_name=backbone_name, img_size=img_size, aug=aug, train=True, keys=keys, var_time=var_time)
+-        # Get the number of keypoints for the model based on the dataset configuration
+-        num_keypoints = len(train_subset.hand_and_tip_keys)
+-
+-        val_subset = EgoDexDataset(root_folder=root_folder, max_context_len=max_context_len, num_context=num_context, patch_size=patch_size,
+-                                    backbone_name=backbone_name, img_size=img_size, aug=False, train=False, keys=keys, var_time=var_time)
++        # WACT fast path: use pre-extracted memmaps if available (eliminates per-batch MP4 decode)
++        extracted_train_dir = args['data'].get('extracted_train_dir', None)
++        extracted_val_dir = args['data'].get('extracted_val_dir', None)
++        if extracted_train_dir:
++            if not os.path.exists(extracted_train_dir):
++                raise FileNotFoundError(f"[WACT] requested extracted_train_dir does not exist: {extracted_train_dir}")
++            import sys as _sys
++            _sys.path.insert(0, '/workspace/src')
++            from data.wm_dataset import ExtractedWMDataset
++
++            manifest_path = os.path.join(extracted_train_dir, 'manifest.json')
++            if not os.path.exists(manifest_path):
++                raise FileNotFoundError(f"[WACT] requested extracted_train_dir missing manifest.json: {extracted_train_dir}")
++            with open(manifest_path, 'r', encoding='utf-8') as _fh:
++                extracted_manifest = json.load(_fh)
++            extracted_model_type = extracted_manifest.get('model_type') or extracted_manifest.get('schema_version', '')
++            if extracted_model_type == 'dexwm' or 'dexwm_extraction' in str(extracted_model_type):
++                extracted_model_type = 'dexwm_frames'
++            if extracted_model_type not in ('dexwm_frames', 'dexwm_features'):
++                raise ValueError(f"[WACT] unsupported DexWM extracted model_type={extracted_model_type!r} in {manifest_path}")
++
++            train_subset = ExtractedWMDataset(extracted_train_dir, model_type=extracted_model_type, augment=bool(aug))
++            val_dir = extracted_val_dir if extracted_val_dir else extracted_train_dir
++            if not os.path.exists(val_dir):
++                raise FileNotFoundError(f"[WACT] requested extracted validation dir does not exist: {val_dir}")
++            val_subset = ExtractedWMDataset(val_dir, model_type=extracted_model_type, augment=False)
++            num_keypoints = train_subset._num_kp
++            print(
++                f"[WACT] Using pre-extracted dataset: type={extracted_model_type} "
++                f"train={extracted_train_dir} ({len(train_subset)} windows)",
++                flush=True,
++            )
++        if not extracted_train_dir:
++            root_folder = args['data']['root_folder']
++            train_subset = EgoDexDataset(root_folder=root_folder, max_context_len=max_context_len, num_context=num_context, patch_size=patch_size,
++                                        backbone_name=backbone_name, img_size=img_size, aug=aug, train=True, keys=keys, var_time=var_time)
++            # Get the number of keypoints for the model based on the dataset configuration
++            num_keypoints = len(train_subset.hand_and_tip_keys)
++            val_subset = EgoDexDataset(root_folder=root_folder, max_context_len=max_context_len, num_context=num_context, patch_size=patch_size,
++                                        backbone_name=backbone_name, img_size=img_size, aug=False, train=False, keys=keys, var_time=var_time)
+ 
+@@ -166,3 +201,3 @@ def main(args_temp, args):
+         num_workers=num_workers,
+-        persistent_workers=False,
++        persistent_workers=(num_workers > 0),
+         shuffle=False,
+@@ -181,3 +216,3 @@ def main(args_temp, args):
+         num_workers=num_workers,
+-        persistent_workers=False,
++        persistent_workers=(num_workers > 0),
+         shuffle=False,
+@@ -245,2 +280,6 @@ def main(args_temp, args):
+                                     weight_decay=float(args['train']['optim']['weight_decay']))
++    _sched_max_train_batches = args.get('train', {}).get('max_train_batches', None)
++    _sched_steps = (_sched_max_train_batches
++                    if (_sched_max_train_batches is not None and _sched_max_train_batches > 0)
++                    else len(train_loader))
+     lr_scheduler = torch.optim.lr_scheduler.OneCycleLR(
+@@ -250,3 +289,3 @@ def main(args_temp, args):
+         max_lr=float(args['train']['scheduler']['max_lr']),
+-        steps_per_epoch=len(train_loader),
++        steps_per_epoch=_sched_steps,
+         epochs=epochs,
+@@ -280,5 +319,7 @@ def main(args_temp, args):
+ 
++        reset_training_state = args.get('train', {}).get('reset_training_state', False)
++
+         if use_fsdp:
+             dexwm.load_state_dict(pretrained_dict)
+-            if ('robocasa' not in dataset_name) or ('robocasa' in resume):   # load optimizer for robocasa only when resuming from a robocasa savepoint
++            if not reset_training_state and (('robocasa' not in dataset_name) or ('robocasa' in resume)):
+                 sharded_optim_state_dict = FSDP.optim_state_dict_to_load(
+@@ -289,5 +330,8 @@ def main(args_temp, args):
+             dexwm.module.load_state_dict(pretrained_dict)
+-            if ('robocasa' not in dataset_name) or ('robocasa' in resume):
++            if not reset_training_state and (('robocasa' not in dataset_name) or ('robocasa' in resume)):
+                 optimizer.load_state_dict(checkpoint["opt"])
+-        if ('robocasa' not in dataset_name) or ('robocasa' in resume):
++
++        if reset_training_state:
++            print(f"reset_training_state=True: loaded model weights only, epoch/step counters reset to 0")
++        elif ('robocasa' not in dataset_name) or ('robocasa' in resume):
+             lr_scheduler.load_state_dict(checkpoint["scheduler"])
+@@ -310,4 +354,9 @@ def main(args_temp, args):
+         tot_kp_loss = 0
++        _max_train_batches = args.get('train', {}).get('max_train_batches', None)
++        num_steps = len(data_loader) - start_step
++        if _max_train_batches is not None and _max_train_batches > 0:
++            num_steps = min(num_steps, _max_train_batches)
++        num_steps = max(0, num_steps)
+         if rank==0:
+-            iterator = tqdm(data_loader, dynamic_ncols=True, leave=True, file=sys.stdout)
++            iterator = tqdm(data_loader, total=num_steps, dynamic_ncols=True, leave=True, file=sys.stdout)
+         else:
+@@ -318,8 +367,43 @@ def main(args_temp, args):
+ 
+-        num_steps = len(iterator) - start_step
++        def save_checkpoint(step_index):
++            checkpoint_dir = f"{args['job_dir']}/checkpoints"
++            os.makedirs(checkpoint_dir, exist_ok=True)
++            checkpoint_path = f"{checkpoint_dir}/{save_name}_{epoch_num}.pth.tar"
++
++            if use_fsdp:
++                FSDP.set_state_dict_type(
++                    model,
++                    StateDictType.FULL_STATE_DICT,
++                    FullStateDictConfig(rank0_only=True, offload_to_cpu=True),
++                    FullOptimStateDictConfig(rank0_only=True, offload_to_cpu=True),
++                )
++                model_state_dict = model.state_dict()
++                optimizer_state_dict = FSDP.optim_state_dict(model, optimizer)
++            else:
++                optimizer_state_dict = optimizer.state_dict()
++                if hasattr(model, 'module'):
++                    model_state_dict = model.module.state_dict()
++                else:
++                    model_state_dict = model.state_dict()
++
++            if rank == 0:
++                checkpoint = {
++                    "model": model_state_dict,
++                    "opt": optimizer_state_dict,
++                    "scheduler": lr_scheduler.state_dict(),
++                    "args": args,
++                    "epoch": epoch_num,
++                    "train_steps": int(step_index),
++                    "scaler": scaler.state_dict(),
++                }
++                torch.save(checkpoint, checkpoint_path)
++
+         i = start_step
++        steps_run = 0
++        last_iteration_end = time.perf_counter()
+         for (curr_frames, actions, rel_t, heatmaps, valid_kp, metadata) in iterator:
+-            if i >= num_steps:
+-                # Update LR too
+-                lr_scheduler.step()
++            batch_ready = time.perf_counter()
++            loader_wait_s = batch_ready - last_iteration_end
++            step_start = batch_ready
++            if i - start_step >= num_steps:
+                 break
+@@ -334,3 +418,20 @@ def main(args_temp, args):
+             with torch.amp.autocast('cuda', dtype=torch.bfloat16):
+-                goal_pred, goal_tgt, pred_kp, emb_loss, kp_loss = model(curr_frames, actions, rel_t, gt_kps=heatmaps, valid_kp=valid_kp)
++                # WACT Phase 3 fast path: curr_frames holds patch tokens, skip DINOv2
++                _meta = metadata if isinstance(metadata, dict) else {}
++                _extracted_features = _meta.get('extracted_features', False)
++                if torch.is_tensor(_extracted_features):
++                    _extracted_features = bool(_extracted_features.flatten()[0].item())
++                elif isinstance(_extracted_features, (list, tuple)):
++                    _extracted_features = bool(_extracted_features[0]) if _extracted_features else False
++                else:
++                    _extracted_features = bool(_extracted_features)
++                if _extracted_features:
++                    # wact_extracted_dispatch: call through the DDP/compile
++                    # wrapper; DexWM.forward routes 4-D token inputs to
++                    # forward_from_emb internally. Calling that method on the
++                    # unwrapped inner module here would silently skip DDP
++                    # gradient synchronization.
++                    goal_pred, goal_tgt, pred_kp, emb_loss, kp_loss = model(curr_frames, actions, rel_t, gt_kps=heatmaps, valid_kp=valid_kp, action_diff=action_diff)
++                else:
++                    goal_pred, goal_tgt, pred_kp, emb_loss, kp_loss = model(curr_frames, actions, rel_t, gt_kps=heatmaps, valid_kp=valid_kp)
+                 loss = emb_loss + kp_weight*kp_loss
+@@ -348,2 +449,9 @@ def main(args_temp, args):
+             tot_kp_loss += kp_loss.item()
++            steps_run += 1
++            if torch.cuda.is_available():
++                torch.cuda.synchronize()
++            step_wall_s = time.perf_counter() - step_start
++            loader_wait_fraction = loader_wait_s / max(
++                loader_wait_s + step_wall_s, 1e-12
++            )
+             # Calculate the correct global step for WandB
+@@ -351,2 +459,8 @@ def main(args_temp, args):
+             if rank==0:
++                print(
++                    f"[WACT_TIMING] step={steps_run} wall_s={step_wall_s:.6f} "
++                    f"loader_wait_s={loader_wait_s:.6f} "
++                    f"loader_wait_fraction={loader_wait_fraction:.6f}",
++                    flush=True,
++                )
+                 iterator.set_postfix({'emb_loss': f'{emb_loss.detach().cpu().numpy():.3f}',
+@@ -365,35 +479,22 @@ def main(args_temp, args):
+ 
+-                checkpoint_dir = f"{args['job_dir']}/checkpoints"
+-                os.makedirs(checkpoint_dir, exist_ok=True)
+-                checkpoint_path = f"{checkpoint_dir}/{save_name}_{e}.pth.tar"
+-
+-                if use_fsdp:
+-                    FSDP.set_state_dict_type(
+-                        model,
+-                        StateDictType.FULL_STATE_DICT,
+-                        FullStateDictConfig(rank0_only=True, offload_to_cpu=True),
+-                        FullOptimStateDictConfig(rank0_only=True, offload_to_cpu=True),
+-                    )
+-                    model_state_dict = model.state_dict()
+-                    optimizer_state_dict = FSDP.optim_state_dict(model, optimizer)
+-                else:
+-                    optimizer_state_dict = optimizer.state_dict()
+-                    if hasattr(model, 'module'):
+-                        model_state_dict = model.module.state_dict()
+-                    else:
+-                        model_state_dict = model.state_dict()
+-
+-                if rank==0:
+-                    checkpoint = {
+-                            "model": model_state_dict,
+-                            "opt": optimizer_state_dict,
+-                            "scheduler": lr_scheduler.state_dict(),
+-                            "args": args,
+-                            "epoch": e,
+-                            "train_steps": i,
+-                            "scaler": scaler.state_dict()
+-                        }
+-                    torch.save(checkpoint, checkpoint_path)
++                save_checkpoint(i)
+ 
+             i += 1
++            last_iteration_end = time.perf_counter()
++
++        if rank == 0:
++            if steps_run > 0:
++                print(f"final_emb_loss={tot_emb_loss / steps_run:.8f}", flush=True)
++                print(f"final_kp_loss={tot_kp_loss / steps_run:.8f}", flush=True)
++                print(f"final_loss={(tot_emb_loss + kp_weight * tot_kp_loss) / steps_run:.8f}", flush=True)
++            else:
++                print("final_emb_loss=null", flush=True)
++                print("final_kp_loss=null", flush=True)
++                print("final_loss=null", flush=True)
++        if train and steps_run > 0:
++            # Always persist the final incorporated optimizer update. The old
++            # periodic-only behavior omitted the tail when len(loader) was not
++            # divisible by eval_freq, so evaluated exposure differed from the
++            # executed exposure.
++            save_checkpoint(i - 1)
+ 
+@@ -431,2 +532,35 @@ def main(args_temp, args):
+ 
++    def verify_rank_sync(model):
++        """WACT rank_sync_check: assert trainable parameters are identical
++        across ranks after training. Detects any path that bypassed DDP
++        gradient synchronization (each rank would have optimized on its own
++        shard and diverged)."""
++        if not dist.is_initialized() or dist.get_world_size() == 1:
++            if rank == 0:
++                print("rank_sync_check=skipped world_size=1", flush=True)
++            return
++        mod = model.module if hasattr(model, 'module') else model
++        with torch.no_grad():
++            acc = torch.zeros(2, dtype=torch.float64, device=device)
++            for p in mod.parameters():
++                if p.requires_grad:
++                    pf = p.detach().to(torch.float64)
++                    acc[0] += pf.sum()
++                    acc[1] += (pf * pf).sum()
++        gathered = [torch.zeros_like(acc) for _ in range(dist.get_world_size())]
++        dist.all_gather(gathered, acc)
++        ref = gathered[0]
++        scale = float(ref.abs().max().item()) + 1e-12
++        max_rel = max(
++            float((g - ref).abs().max().item()) / scale for g in gathered
++        )
++        if max_rel > 1e-6:
++            raise RuntimeError(
++                f"rank_sync_check=failed max_rel={max_rel:.3e} — trainable "
++                "parameters diverged across ranks; DDP gradient sync was not "
++                "applied on every optimizer step"
++            )
++        if rank == 0:
++            print(f"rank_sync_check=passed max_rel={max_rel:.3e}", flush=True)
++
+     for e in range(last_epoch, epochs):
+@@ -439,2 +573,4 @@ def main(args_temp, args):
+ 
++    verify_rank_sync(dexwm)
++
+     cleanup()

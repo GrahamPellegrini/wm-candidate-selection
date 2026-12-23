@@ -97,8 +97,9 @@ and action-degradation control (internal package `pointworld`).
 [config/models.yaml](config/models.yaml); LeRobot is version pinned.
 V-JEPA2 retains `main`, and its loader does not enforce `hub_ref`: changing that
 field alone does not pin executed code. No verified backbone weight hashes or
-thesis-trained checkpoints are released. Native DexWM training requires an
-external compatibility patch that is not shipped in this part of the release.
+thesis-trained checkpoints are released. Native DexWM training requires the attributed patch shipped in
+`patches/dexwm/`; run `bash scripts/setup_dexwm.sh NEW_DIRECTORY` to clone the
+pinned upstream base, apply it and check all required training markers.
 Legacy pickle prefixes and the external `wact_extracted_dispatch` marker are
 retained only for compatibility, not as project names.
 
