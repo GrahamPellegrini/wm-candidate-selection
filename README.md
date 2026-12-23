@@ -234,8 +234,11 @@ and dependency boundaries.
 
 ## Table 6.1 B1 regression
 
-The saved-decision replay needs only the base package and test tools, runs on
-CPU, and loads no model, checkpoint, HDF5 or pickle. In a fresh clone:
+The default check validates the published values and source-hash structure in
+`references/b1_table_6_1.json` against Table 6.1. It runs on CPU and requires
+no external artifacts. This checks a frozen summary, not reaggregation of
+private decisions. The optional saved-decision replay needs only the base
+package and test tools, and loads no model, checkpoint, HDF5 or pickle:
 
 ```sh
 python3 -m venv .venv
@@ -247,12 +250,13 @@ export B1_REGRESSION_REFERENCE=/chosen/reference.json
 python -m pytest -q -s tests/test_b1_regression.py
 ```
 
-The tiny fixture always runs. The real-data test skips only when the environment
-variable is unset or empty; configured missing files, bad hashes, incomplete
-windows, or differing candidate-0 chunks fail. Expected means and 95% intervals
+The tiny fixture and published-summary check always run. A nonempty
+`B1_REGRESSION_REFERENCE` switches to full external replay: configured missing
+files, bad hashes, incomplete windows or differing candidate-0 chunks fail.
+Expected means (DP 0.1170 m / 40.01 degrees; ACT 0.0647 m / 22.38 degrees) and 95% intervals
 are the printed values in Table 6.1, `tab:branch1_baseline`, from the corrected
 thesis. Each comparison prints its unrounded value and absolute difference.
-Means must match after rounding to the table's printed precision. Interval
+Means must match at four decimal places for translation and two for rotation. Interval
 endpoints allow an absolute difference of 0.05 in table units (metres or degrees),
 as approved for the known bootstrap-RNG difference: the DP rotation upper bound
 replays as 40.396584682524 degrees versus the printed 40.42 degrees. This interval
@@ -262,7 +266,9 @@ All windows across seeds 42/43/44 contribute to the mean. Intervals use 2,000
 draws resampling seeds, then episodes within each sampled seed, with random seed
 20260907. Episode order follows first appearance in the saved decisions.
 
-Keep the reference JSON and research artifacts outside this repository. Its
+Keep the full replay reference and research artifacts outside this repository.
+Only small values/hashes are distributed in `references/`; see its README for
+other archived table summaries and their limits. The external replay reference
 schema is `{"test_index": FILE, "policies": {"DP": SEEDS, "ACT": SEEDS}}`.
 `FILE` is `{"path": "relative/or/absolute/path", "sha256": "64 hex digits"}`;
 relative paths resolve beside the reference JSON. `SEEDS` has exactly the keys

@@ -1,0 +1,109 @@
+{
+  "kind": "frozen_summary_v1",
+  "table": "6.1 / tab:branch1_baseline",
+  "units": [
+    "m (historical RMS per axis)",
+    "degrees"
+  ],
+  "bootstrap": {
+    "draws": 2000,
+    "seed": 20260907,
+    "levels": [
+      "seed",
+      "episode"
+    ]
+  },
+  "policies": {
+    "DP": {
+      "mean": [
+        0.1170209026806702,
+        40.01380766391399
+      ],
+      "ci95": [
+        [
+          0.11407928555742992,
+          0.11978322392091101
+        ],
+        [
+          39.60888611501677,
+          40.39658468252401
+        ]
+      ],
+      "seeds": {
+        "42": {
+          "run_id": "20260810-085549-620776",
+          "n_windows": 7607,
+          "n_episodes": 3229,
+          "window_ids_sha256": "4b086ac1639377ac45f265fc062c2557ea7e5a1b09a48b8236ce124f08414f76",
+          "manifest_sha256": "589a2e1284f5dce2abf14690bf402b7e9296ebf82b477c5cb29b47720f18f7e4",
+          "decisions_sha256": "ce4cbaa8647499b3ebac785ec4beaa204ac5c22d1d52dd1b9ed9dbe97176f164",
+          "candidates_sha256": "7b15bbccd4181cb4a0e69d74b1133e4401a3e28b730723f52d59316493783a7b"
+        },
+        "43": {
+          "run_id": "20260902-110342",
+          "n_windows": 7607,
+          "n_episodes": 3229,
+          "window_ids_sha256": "4b086ac1639377ac45f265fc062c2557ea7e5a1b09a48b8236ce124f08414f76",
+          "manifest_sha256": "93c93117985d4b02a47c3ba4bbca9c74c655c39439fecad2427280014cd634b8",
+          "decisions_sha256": "65809268ff697aed256757e1719f0ba4b140899acb9fc767d0c0317bdd13c368",
+          "candidates_sha256": "5c9286c528c301b7eeef7c57723975e83af4d6ba11e42ee2e65badc265768887"
+        },
+        "44": {
+          "run_id": "20260902-110342",
+          "n_windows": 7607,
+          "n_episodes": 3229,
+          "window_ids_sha256": "4b086ac1639377ac45f265fc062c2557ea7e5a1b09a48b8236ce124f08414f76",
+          "manifest_sha256": "90a3a3d67e5b1ad80bcc63b55f32793fa5f04e5e16e04d7b36cf7e1537d9815e",
+          "decisions_sha256": "962e97cfff517dfc58468b0fcfd771544c7696d1e0632ca148691cb0f02dbdde",
+          "candidates_sha256": "8d66af22a672e266f1757df2ebb9fb658fc21f419a9c090b5660b25e546ddb9f"
+        }
+      }
+    },
+    "ACT": {
+      "mean": [
+        0.06470181163358418,
+        22.380380764508935
+      ],
+      "ci95": [
+        [
+          0.024304705115997322,
+          0.1424659575493245
+        ],
+        [
+          12.659404042530815,
+          41.42813094272187
+        ]
+      ],
+      "seeds": {
+        "42": {
+          "run_id": "20261218-134747",
+          "n_windows": 7607,
+          "n_episodes": 3229,
+          "window_ids_sha256": "4b086ac1639377ac45f265fc062c2557ea7e5a1b09a48b8236ce124f08414f76",
+          "manifest_sha256": "f7fc407e8eb957050488ae9a44b07086ddadf801a69208d11bc14caa5b0ec18e",
+          "decisions_sha256": "0a3452f4008595ef26521f4f80fcafaa5bf2b317e9466b56d78d031370a9d8d8",
+          "candidates_sha256": "c71acfab9e5a6aacf6be2d30bbf0ddeb7b6fd7d41ce19fe79a1b21b80e654762"
+        },
+        "43": {
+          "run_id": "20260906-203717",
+          "n_windows": 7607,
+          "n_episodes": 3229,
+          "window_ids_sha256": "4b086ac1639377ac45f265fc062c2557ea7e5a1b09a48b8236ce124f08414f76",
+          "manifest_sha256": "fe1e8e7f297c0afe9528fb95348fc60259450816161208301f5ff8ea35666a8e",
+          "decisions_sha256": "88619db5fb0976163a5f18357f7530f04088cb8e309408df85cef691044362b3",
+          "candidates_sha256": "5df44ede31de2505bcfef341f639c94f7e72fb1423a6034aaf0a922386d9db06"
+        },
+        "44": {
+          "run_id": "20260906-203717",
+          "n_windows": 7607,
+          "n_episodes": 3229,
+          "window_ids_sha256": "4b086ac1639377ac45f265fc062c2557ea7e5a1b09a48b8236ce124f08414f76",
+          "manifest_sha256": "7528606db3b6e931df0b647b34ef676744b6caab996b90a3f3688cd97b822993",
+          "decisions_sha256": "27bc3a5d563ed5ebf934dbe53b78424a4a408a410c070d17622b1ea7bacbd5b4",
+          "candidates_sha256": "36c3579b0148e57e023130359d32f9d7b092f22019a97685e69404d671b6b4a7"
+        }
+      }
+    }
+  },
+  "test_index_sha256": "f5926459f4c358b6b61598a15e995c34ef9a4064a342fe8fae52fea5646f2bb1"
+}

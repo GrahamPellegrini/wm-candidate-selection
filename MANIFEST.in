@@ -1,0 +1,2 @@
+include references/*.json
+include references/README.md

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -76,17 +77,22 @@ def test_cpu_frozen_fixture(tmp_path):
 
 def test_table_6_1_frozen_b1():
     path = os.environ.get("B1_REGRESSION_REFERENCE")
-    if not path:
-        pytest.skip("Set B1_REGRESSION_REFERENCE to the external frozen-input JSON")
+    if path:
+        results = b1.replay(path)
+        print("External artifact replay: hashes, pools and saved errors checked")
+    else:
+        path = Path(__file__).parents[1] / "references" / "b1_table_6_1.json"
+        results = b1.frozen_summary(path)
+        print("Published summary check only; external artifact replay was not run")
     # Thesis corrections reference: tab:branch1_baseline, printed precision.
     expected = {
         "DP": ([0.117, 40.01], [[0.114, 0.120], [39.61, 40.42]]),
-        "ACT": ([0.065, 22.38], [[0.024, 0.142], [12.66, 41.43]]),
+        "ACT": ([0.0647, 22.38], [[0.024, 0.142], [12.66, 41.43]]),
     }
     mismatches = []
-    for policy, result in b1.replay(path).items():
+    for policy, result in results.items():
         mean, ci = expected[policy]
-        for metric, digits in enumerate((3, 2)):
+        for metric, digits in enumerate((4, 2)):
             for label, actual, target in (
                 ("mean", result["mean"][metric], mean[metric]),
                 ("CI low", result["ci95"][metric][0], ci[metric][0]),
@@ -102,3 +108,33 @@ def test_table_6_1_frozen_b1():
                 if not matches:
                     mismatches.append(f"{policy} metric={metric} {label}: {actual} != {target}")
     assert not mismatches, "\n".join(mismatches)
+
+
+def test_frozen_reference_rejects_bad_provenance(tmp_path):
+    path = Path(__file__).parents[1] / "references" / "b1_table_6_1.json"
+    ref = json.loads(path.read_text())
+    ref["policies"]["DP"]["seeds"]["42"]["decisions_sha256"] = "bad"
+    bad = tmp_path / "reference.json"
+    bad.write_text(json.dumps(ref))
+    with pytest.raises(ValueError, match="source SHA-256"):
+        b1.frozen_summary(bad)
+
+
+def test_main_table_report_reference():
+    path = Path(__file__).parents[1] / "references" / "main_table_results.json"
+    ref = json.loads(path.read_text())
+    assert ref["kind"] == "reported_results_v1"
+    assert {row["policy"] for row in ref["rows"]} == {"DP", "ACT"}
+    for row in ref["rows"]:
+        assert row["translation_ci"][0] <= row["translation_pct"] <= row["translation_ci"][1]
+        assert row["rotation_ci"][0] <= row["rotation_deg"] <= row["rotation_ci"][1]
+
+
+def test_archived_claim_reference_consistency():
+    path = Path(__file__).parents[1] / "references" / "additional_results.json"
+    records = {r["claim"]: r["values"] for r in json.loads(path.read_text())["records"]}
+    wins = records["dp_b2_win_tie_loss"]["point"]
+    assert sum(wins[key] for key in ("win", "tie", "loss")) == pytest.approx(100)
+    assert wins["tie"] == wins["kept0"]
+    for row in records["dp_oracle_headroom"].values():
+        assert row["capture"] == pytest.approx(row["guard_delta_pct"] / row["oracle_delta_pct"])
