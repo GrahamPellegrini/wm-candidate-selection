@@ -21,6 +21,8 @@ class ModelRegistryEntry:
     hub_repo: str | None = None
     hub_entrypoint: str | None = None
     hub_ref: str | None = None
+    weight_filename: str | None = None
+    weight_sha256: str | None = None
 
 
 def _read_registry_yaml(path: Path) -> dict[str, Any]:
@@ -85,6 +87,8 @@ def load_model_registry(path: Path) -> dict[str, ModelRegistryEntry]:
             if raw.get("hub_entrypoint") is not None
             else None,
             hub_ref=str(raw.get("hub_ref")) if raw.get("hub_ref") is not None else None,
+            weight_filename=raw.get("weight_filename"),
+            weight_sha256=raw.get("weight_sha256"),
         )
         if entry.id in out:
             raise ValueError(f"Duplicate model registry id: {entry.id}")
