@@ -108,8 +108,15 @@ retained only for compatibility, not as project names.
 [The complete table/figure matrix](docs/reproduction.md) maps the corrected
 thesis to commands, prerequisites and missing artifacts. The CPU smoke is fully
 reproducible here; thesis numerical results are only partly supported or unavailable.
-Table 6.1's real replay skips unless an external, hash-pinned reference and all
-six frozen runs are supplied. No download is currently provided for these artifacts.
+Table 6.1's default check validates the published summary and source-hash
+structure in `references/b1_table_6_1.json` (DP 0.1170 m / 40.01 degrees;
+ACT 0.0647 m / 22.38 degrees). Run
+`python -m pytest -q -s tests/test_b1_regression.py` on CPU with no external data.
+Set `B1_REGRESSION_REFERENCE=/chosen/reference.json` for full hash-checked
+artifact replay; all six frozen runs are then required. No artifact download
+is currently provided. Summary validation does not recompute private errors.
+[Reference scope and other table values](references/README.md) lists the available
+values/CIs/hashes and separates archived report versions from final-table claims.
 
 CPU checks take seconds after installation; allow several GB for the environment.
 Thesis Table 5.1 reports L40S GPUs: ACT/DP used four, V-JEPA2 extraction two

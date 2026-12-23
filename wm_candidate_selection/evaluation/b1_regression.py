@@ -1,7 +1,8 @@
 """CPU replay of frozen candidate-0 errors, without loading models or dataset pickles.
 
 This checks saved metric aggregation, not metric recomputation from raw poses.
-The external reference file pins every input by SHA-256; it is never committed.
+The external replay reference pins every input by SHA-256. Published summaries
+contain results and source hashes only; they cannot replace artifact replay.
 """
 
 import hashlib
@@ -108,4 +109,37 @@ def replay(reference_path):
             common_ids = ids
             data.append(groups)
         results[policy] = summarize(data)
+    return results
+
+
+def frozen_summary(reference_path):
+    """Validate published values/provenance only; do not claim artifact replay."""
+    ref = json.loads(Path(reference_path).read_text())
+    if ref.get("kind") != "frozen_summary_v1" or set(ref["policies"]) != {"DP", "ACT"}:
+        raise ValueError("Expected a frozen DP/ACT summary")
+    import re
+
+    def digest(value):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("Invalid source SHA-256")
+
+    digest(ref["test_index_sha256"])
+    results, common = {}, None
+    for policy, row in ref["policies"].items():
+        mean, ci = np.asarray(row["mean"]), np.asarray(row["ci95"])
+        if (mean.shape != (2,) or ci.shape != (2, 2)
+                or not np.isfinite(mean).all() or not np.isfinite(ci).all()
+                or (mean < 0).any() or (ci[:, 0] > mean).any() or (mean > ci[:, 1]).any()):
+            raise ValueError("Invalid frozen result values")
+        if set(row["seeds"]) != {"42", "43", "44"}:
+            raise ValueError("Expected seeds 42, 43 and 44")
+        for seed in row["seeds"].values():
+            for key in ("manifest_sha256", "decisions_sha256", "candidates_sha256",
+                        "window_ids_sha256"):
+                digest(seed[key])
+            identity = (seed["n_windows"], seed["n_episodes"], seed["window_ids_sha256"])
+            if not 0 < identity[1] <= identity[0] or (common and identity != common):
+                raise ValueError("Frozen policy/seed window sets differ")
+            common = identity
+        results[policy] = {"mean": row["mean"], "ci95": row["ci95"]}
     return results
