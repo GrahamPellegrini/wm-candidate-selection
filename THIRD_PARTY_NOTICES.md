@@ -100,3 +100,25 @@ supply flexible candidate counts, support separation, frame evidence, selection
 rates and runner provenance in these ports. Thesis B3 defaults to excluding the
 original policy candidate. This port does not copy the branch's handovers or
 one-off reports.
+
+## Distributed DexWM patch
+
+`patches/dexwm/extracted-training.patch` contains modified excerpts of
+[Meta's DexWM](https://github.com/facebookresearch/dexwm), copyright Meta
+Platforms, Inc. and affiliates, licensed under
+[CC-BY-NC-4.0](https://creativecommons.org/licenses/by-nc/4.0/legalcode).
+This patch is distributed under those terms, **not** the repository MIT license.
+Retain upstream notices and attribution when applying or redistributing it.
+Graham Pellegrini modified the extracted-feature training route, bounded training,
+final-update persistence, distributed synchronization and loader timing.
+The patch base is upstream `74ccc30a3f390d49445b63ec6f7469805d5bd954`;
+the modified source revision is `d274aee0f301f2482d3b90aafacc42394702dc11`.
+The latter includes local changes and must not be used as an upstream clone pin.
+No other upstream source, weights or datasets are distributed.
+
+Install into a new directory with `bash scripts/setup_dexwm.sh PATH` after
+installing the base package, data dependencies and PyTorch. The command clones
+and pins upstream, applies the patch and invokes the existing convergence marker
+checker. It does not install DexWM's optional native runtime dependencies or
+validate training numerics. The historical `wact_extracted_dispatch` marker is
+retained for compatibility with the checker.
