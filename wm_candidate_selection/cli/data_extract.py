@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from wm_candidate_selection.cli.common import ArgumentParser
 from wm_candidate_selection.data.extractor import DataExtractor
 from wm_candidate_selection.utils.paths import BenchmarkPaths
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Extract features from indexed windows for efficient training"
     )
     parser.add_argument(

@@ -502,7 +502,7 @@ def _assert_convergence_patch(repo_dir: Path) -> None:
         "ExtractedWMDataset",  # benchmark extracted dataset patch
         "action_diff",  # benchmark 18D SE3 wrist action patch
         "Always persist the final incorporated optimizer update",
-        "wact_extracted_dispatch",  # extracted path routed through DDP/compile wrapper
+        "wact_extracted_dispatch",  # upstream compatibility marker for extracted-feature routing
         "rank_sync_check=",
     )  # cross-rank parameter divergence guard
     missing = [marker for marker in required if marker not in text]

@@ -1,3 +1,5 @@
+"""Policy guard sweep: command arguments and benchmark operation."""
+
 from __future__ import annotations
 
 import argparse

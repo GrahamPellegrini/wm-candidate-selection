@@ -1,15 +1,18 @@
+"""Train the V-JEPA2 action head from extracted embeddings."""
+
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+from wm_candidate_selection.cli.common import ArgumentParser
 from wm_candidate_selection.policy.shared.common import parse_csv
 from wm_candidate_selection.policy.shared.constants import DEFAULT_ACTION_KEYS
 from wm_candidate_selection.utils.paths import BenchmarkPaths
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Train V-JEPA2-AC action-conditioned transition head from extracted embeddings"
     )
     parser.add_argument("--split_name", type=str, default="train_part1")

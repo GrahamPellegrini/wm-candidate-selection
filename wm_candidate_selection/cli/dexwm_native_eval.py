@@ -1,3 +1,5 @@
+"""Evaluate native DexWM predictions with training-only support."""
+
 from __future__ import annotations
 
 import argparse

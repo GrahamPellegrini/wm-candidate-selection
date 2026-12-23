@@ -1,3 +1,5 @@
+"""Evaluate ACT predictions on indexed wrist-action windows."""
+
 from __future__ import annotations
 
 import argparse
