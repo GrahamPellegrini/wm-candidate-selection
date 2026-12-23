@@ -13,6 +13,11 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{name = "Graham Pellegrini"}]
 dependencies = ["numpy>=1.26,<3", "PyYAML>=6,<7"]
 
+[project.urls]
+Repository = "https://github.com/GrahamPellegrini/wm-candidate-selection"
+Issues = "https://github.com/GrahamPellegrini/wm-candidate-selection/issues"
+Thesis = "https://grahampellegrini.github.io/online-dossier/masters/"
+
 [project.optional-dependencies]
 data = ["h5py>=3.10,<4", "Pillow>=10", "av>=12", "opencv-python-headless>=4.8", "scipy>=1.11"]
 data-training = ["torch>=2.2", "torchvision>=0.17"]

@@ -1,3 +1,5 @@
+"""Build training action stats: command arguments and benchmark operation."""
+
 #!/usr/bin/env python3
 from __future__ import annotations
 

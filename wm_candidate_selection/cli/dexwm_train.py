@@ -1,3 +1,5 @@
+"""Train DexWM using an explicitly patched external checkout."""
+
 from __future__ import annotations
 
 import argparse

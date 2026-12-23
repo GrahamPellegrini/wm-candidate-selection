@@ -1,15 +1,18 @@
+"""Evaluate the V-JEPA2 control without action conditioning."""
+
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+from wm_candidate_selection.cli.common import ArgumentParser
 from wm_candidate_selection.policy.shared.common import parse_csv
 from wm_candidate_selection.policy.shared.constants import DEFAULT_ACTION_KEYS
 from wm_candidate_selection.utils.paths import BenchmarkPaths
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Run V-JEPA2 (no AC) ablation study - evaluate without action conditioning"
     )
     parser.add_argument("--split_name", type=str, default="train_part1")
