@@ -39,9 +39,11 @@ Small frozen reference JSON values and hashes are permitted, but cannot replace
 missing per-window inputs. The synthetic replay tests provenance failures and
 aggregation; it does not reproduce Table 6.1's real data.
 
-Seeds are generally 42, 43 and 44; DexWM convergence has seed 42 only, and the
-separate fixed-budget DexWM recipe uses global seed 0. Consult each manifest.
-LeWM convergence repeat labels do not imply identical historical GPU execution.
+DP/ACT policies and the V-JEPA2 family use training seeds 42, 43 and 44.
+LeWM checkpoints use actual training seeds 3072, 43 and 44; the checkpoint
+labelled 42 was trained with seed 3072. DexWM is single-seed: convergence uses
+label 42, and the separate fixed-budget recipe uses global seed 0. Consult each
+manifest. LeWM convergence repeat labels do not imply identical historical GPU execution.
 Translation `translation_l2` is RMS per axis, not Euclidean distance;
 `translation_euclidean_m` is in metres and rotations are degrees. Model losses
 are family-specific and cannot be compared as physical errors.

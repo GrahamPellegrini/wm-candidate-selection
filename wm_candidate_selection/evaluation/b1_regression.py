@@ -67,6 +67,9 @@ def load_seed(spec, root):
 def summarize(seed_data, n_boot=2000):
     """Pool all windows; resample seeds then episodes, matching thesis draw order.
 
+    Defaults: 2,000 draws with RNG seed 20260907, separate from training seeds.
+    Each draw resamples seed labels, then task/episode clusters within each seed,
+    retaining all windows in each sampled episode.
     Episode sums/counts avoid materializing repeated windows in each draw.
     Episode insertion order and seed order must match the frozen decisions.
     """

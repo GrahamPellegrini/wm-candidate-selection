@@ -163,7 +163,10 @@ planner emits these 42 cells; `all` is an explicit optional entry. Exposure is
 optimizer steps times global batch, in each family's data unit. Planned item
 opportunities are distinct from measured consumption. No-AC/control can have
 fewer distinct available pairs than the requested cap. DexWM uses four processes
-at 50k/100k and two below. DexWM has seed42 only. LeWM seed43/44 are repeat labels;
+at 50k/100k and two below. DexWM has one convergence label, 42. LeWM repeat
+labels 42/43/44 must not be read as training seeds: the evaluated checkpoints
+were trained with seeds 3072/43/44, respectively. LeWM convergence repeat labels
+also do not establish identical historical GPU execution.
 `--device cpu` records one execution process while retaining historical planned
 world size two. Actual consumed items remain unknown until measured.
 
