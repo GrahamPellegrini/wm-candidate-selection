@@ -85,7 +85,7 @@ Use `python scripts/run.py --help`, then e.g. `train act --help` for options.
 Hyphenated and underscore spellings of legacy options are accepted.
 The console entry point `wm-candidate-selection` uses the same dispatcher.
 [Training recipes](docs/training_recipes.md) describe explicit artifact paths,
-B1/B2/B3 evaluation, metric units, seeds 42/43/44 and convergence schedules.
+B1/B2/B3 evaluation, metric units, component-specific seeds and convergence schedules.
 Optional extras: `policy` (ACT/DP, LeRobot 0.4.4), `vjepa2`, `lewm`, `dexwm`,
 `evaluation`. Install only what you run; these are not verified GPU environment locks.
 Names used here: V-JEPA2 + action head, LeWM rollout, DexWM, training-action prior,
@@ -104,6 +104,22 @@ Legacy pickle prefixes and the external `wact_extracted_dispatch` marker are
 retained only for compatibility, not as project names.
 
 ## Reproduction status
+
+Training seeds and saved run labels are distinct:
+
+| Component | Actual training seeds | Saved labels / scope |
+|---|---|---|
+| DP and ACT policies | 42, 43, 44 | 42, 43, 44 |
+| V-JEPA2 family | 42, 43, 44 | Controls reuse the corresponding action head |
+| LeWM world model | 3072, 43, 44 | The checkpoint labelled 42 was trained with seed 3072 |
+| DexWM | Single-seed | Consult the recipe; convergence label 42, fixed-budget global seed 0 |
+
+Pooled bootstrap intervals use 2,000 draws with RNG seed **20260907**:
+resample seed labels first, then task/episode clusters within each sampled seed,
+retaining all windows in each sampled episode. This is separate from model
+training seeds. The [B1 replay](wm_candidate_selection/evaluation/b1_regression.py)
+uses that RNG seed by default; see [training recipes](docs/training_recipes.md)
+for the replay inputs and the separate ranking-bootstrap protocol.
 
 [The complete table/figure matrix](docs/reproduction.md) maps the corrected
 thesis to commands, prerequisites and missing artifacts. The CPU smoke is fully
